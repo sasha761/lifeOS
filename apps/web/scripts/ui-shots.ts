@@ -19,7 +19,8 @@ const day = 86_400_000;
 const viewports = [{ width: 1440, height: 900, mobile: false }, { width: 390, height: 844, mobile: true }] as const;
 let stage = "isolated test setup";
 
-type Shot = { name: string; path: string; mockup: string; open?: (page: Page) => Promise<void>; account?: "owner" | "example" | "onboarding" | "start" | "setup"; prepare?: () => Promise<void> };
+type Shot = { name: string; path: string; mockup: string; viewportOnly?: boolean; open?: (page: Page) => Promise<void>;
+  account?: "owner" | "example" | "onboarding" | "start" | "setup"; prepare?: () => Promise<void> };
 type Problem = { page: string; width: number; problem: string };
 
 async function seed(fixture: UiFixture) {
@@ -28,6 +29,8 @@ async function seed(fixture: UiFixture) {
   const measure = (id: string, value: string, daysAgo: number) =>
     apiWrite(base, cookies.owner, `/api/v1/goals/${id}/measurements`, { value, measured_at: new Date(Date.now() - daysAgo * day).toISOString(), source: "manual" });
   const due = (days: number) => new Date(Date.now() + days * day).toISOString();
+  const job = await create({ kind: "unmeasured", domain_key: "work", title: "Сменить работу", description: "Тестовое описание цели без измерений.",
+    starts_at: due(-20), due_at: due(130) });
   const debt = await create({ domain_key: "finance", title: "Погасить кредит", unit: "USD", baseline: "2400", target: "0", direction: "decrease", measurement_mode: "contributions", due_at: due(170) });
   await measure(debt.goal.id, "475.5", 7); await measure(debt.goal.id, "630", 22);
   const savings = await create({ measurement_mode: "contributions", domain_key: "finance", title: "Резерв на полгода расходов", unit: "NOK", baseline: "0", target: "60000", direction: "increase", due_at: due(120) });
@@ -38,16 +41,18 @@ async function seed(fixture: UiFixture) {
   await measure(weight.goal.id, "83", 3);
   const practice = await create({ domain_key: "skills", title: "Практика TypeScript", unit: "minutes", baseline: "0", target: "1800", direction: "increase" });
   await measure(practice.goal.id, "540", 4);
+  await create({ kind: "unmeasured", domain_key: "projects", title: "Подготовить макет буклета", starts_at: due(10), due_at: due(45) });
   const applications = await create({ domain_key: "work", title: "Отклики на вакансии", unit: "count", baseline: "0", target: "15", direction: "increase", due_at: due(5) });
   const archived = await create({ domain_key: "projects", title: "Черновик сайта портфолио", unit: "count", baseline: "0", target: "5", direction: "increase" });
   await apiWrite(base, cookies.owner, `/api/v1/goals/${archived.goal.id}`, { status: "archived" }, "PATCH");
   // LFS-225: goals without measurements (through the API until LFS-227/228) and phases of numeric goals.
   const phase = (id: string, value: string) => apiWrite(base, cookies.owner, `/api/v1/goals/${id}`, { phase: value }, "PATCH");
   await phase(weight.goal.id, "paused");
+  await phase(words.goal.id, "paused");
+  await phase(practice.goal.id, "achieved");
+  await phase(applications.goal.id, "planned");
   const course = await create({ kind: "unmeasured", domain_key: "skills", title: "Пройти курс по SQL" });
   await phase(course.goal.id, "achieved");
-  const job = await create({ kind: "unmeasured", domain_key: "work", title: "Сменить работу", description: "Тестовое описание цели без измерений.",
-    starts_at: new Date(Date.now() - 20 * day).toISOString(), due_at: due(130) });
   return { goalId: savings.goal.id, debtId: debt.goal.id, weightId: weight.goal.id, archivedId: archived.goal.id, unmeasuredId: applications.goal.id, jobId: job.goal.id, courseId: course.goal.id };
 }
 
@@ -87,7 +92,7 @@ async function capture(context: BrowserContext, base: string, shot: Shot, width:
   if (shot.open) { await shot.open(page); await settle(page); }
   if (!(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1))) problems.push({ page: shot.name, width, problem: "horizontal overflow" });
   const file = join(out, `${shot.name}-${width}.png`);
-  await page.screenshot({ path: file, fullPage: true });
+  await page.screenshot({ path: file, fullPage: !shot.viewportOnly });
   await page.close();
   return file;
 }
@@ -130,51 +135,63 @@ async function main() {
       { name: "home", path: "/", mockup: "04-progress.png" },
       { name: "dashboard", path: "/dashboard", mockup: "04-progress.png" },
       // LFS-224: the goals list and the lighter panel of mockup 32 (390 px — mockup 44, the list phone).
-      { name: "goals", path: "/goals", mockup: "32-goals-list.png" },
-      { name: "goal", path: `/goals/${goalId}`, mockup: "32-goals-list.png" },
-      { name: "goal-payment-panel", path: `/goals/${debtId}`, mockup: "32-goals-list.png" },
+      { name: "goals", path: "/goals?view=list", mockup: "32-goals-list.png" },
+      { name: "goal", path: `/goals/${goalId}?view=list`, mockup: "32-goals-list.png" },
+      { name: "goal-payment-panel", path: `/goals/${debtId}?view=list`, mockup: "32-goals-list.png" },
+      { name: "goals-board", path: "/goals?view=board", mockup: "33-goals-board.png", viewportOnly: true },
+      { name: "goals-board-drag", path: "/goals?view=board", mockup: "34-goals-board-drag.png", viewportOnly: true, open: async (page) => {
+        if (!await page.evaluate(() => matchMedia("(min-width: 1024px) and (pointer: fine)").matches)) return;
+        const transfer = await page.evaluateHandle(() => new DataTransfer());
+        await page.getByTestId("goal-board-card").filter({ has: page.locator(`[data-goal-link="${jobId}"]`) }).dispatchEvent("dragstart", { dataTransfer: transfer });
+        await page.locator('[data-column="achieved"]').dispatchEvent("dragover", { dataTransfer: transfer });
+        await page.getByText("Отпустите — цель станет «Достигнута».").waitFor();
+      } },
+      { name: "goals-board-open", path: `/goals/${debtId}?view=board`, mockup: "35-goals-board-open.png", viewportOnly: true, open: async (page) => {
+        await page.getByTestId("goal-drawer").getByTestId("goal-percent").waitFor();
+      } },
+      { name: "goals-board-mobile", path: "/goals?view=board", mockup: "44-mobile-goals.png", viewportOnly: true },
       ...[
         { name: "goal-payment-dialog", id: debtId, action: "Внести платёж", field: "Сумма платежа, $", amount: "215,78" },
         { name: "goal-deposit-dialog", id: goalId, action: "Пополнить", field: "Сумма пополнения, NOK", amount: "1250" },
         { name: "goal-value-dialog", id: weightId, action: "Новое значение", field: "Вес сейчас, кг", amount: "82,5" },
         { name: "goal-payment-edit", id: debtId, action: "Изменить", field: "Сумма платежа, $", amount: "500" },
       ].map(({ name, id, action, field, amount }): Shot => ({
-        name, path: `/goals/${id}`, mockup: "37-measure-dialogs.png", open: async (page) => {
+        name, path: `/goals/${id}?view=list`, mockup: "37-measure-dialogs.png", open: async (page) => {
           const trigger = action === "Изменить" ? page.getByTestId("measurement-row").first() : page;
           await trigger.getByRole("button", { name: action, exact: true }).click();
           await page.getByRole("dialog").getByLabel(field, { exact: true }).fill(amount);
         },
       })),
-      { name: "goal-menu", path: `/goals/${goalId}`, mockup: "32-goals-list.png", open: async (page) => {
+      { name: "goal-menu", path: `/goals/${goalId}?view=list`, mockup: "32-goals-list.png", open: async (page) => {
         await page.getByRole("button", { name: "Действия с целью", exact: true }).click();
       } },
       // «Как считается» and «История изменений» opened under the panel.
-      { name: "goal-sections", path: `/goals/${goalId}`, mockup: "32-goals-list.png", open: async (page) => {
+      { name: "goal-sections", path: `/goals/${goalId}?view=list`, mockup: "32-goals-list.png", open: async (page) => {
         await page.getByRole("button", { name: "Как считается" }).click();
         await page.getByRole("button", { name: /^История изменений/ }).click();
       } },
       // LFS-225: a goal without measurements in progress (mockup 36) and achieved (described by the owner, no mockup of its own).
-      { name: "goal-no-measure", path: `/goals/${jobId}`, mockup: "36-goals-list-no-measure.png" },
-      { name: "goal-achieved", path: `/goals/${courseId}`, mockup: "36-goals-list-no-measure.png" },
-      { name: "goal-phase-menu", path: `/goals/${jobId}`, mockup: "36-goals-list-no-measure.png", open: async (page) => {
+      { name: "goal-no-measure", path: `/goals/${jobId}?view=list`, mockup: "36-goals-list-no-measure.png" },
+      { name: "goal-achieved", path: `/goals/${courseId}?view=list`, mockup: "36-goals-list-no-measure.png" },
+      { name: "goal-phase-menu", path: `/goals/${jobId}?view=list`, mockup: "36-goals-list-no-measure.png", open: async (page) => {
         await page.getByRole("button", { name: "Действия с целью", exact: true }).click();
       } },
       // «Удалить» on a row: hover shows it (mouse), the confirmation is the panel's one.
-      { name: "goals-row-delete", path: "/goals", mockup: "32-goals-list.png", open: async (page) => {
+      { name: "goals-row-delete", path: "/goals?view=list", mockup: "32-goals-list.png", open: async (page) => {
         const row = page.getByTestId("goal-row").nth(1);
         await row.hover();
         await row.getByRole("button", { name: /^Удалить цель/ }).click();
         await page.getByRole("alertdialog", { name: "Удалить цель?" }).waitFor();
       } },
       ...[{ name: "goal-delete", id: goalId }, { name: "goal-delete-archived", id: archivedId }].map(({ name, id }): Shot => ({
-        name, path: `/goals/${id}`, mockup: "32-goals-list.png", open: async (page) => {
+        name, path: `/goals/${id}?view=list`, mockup: "32-goals-list.png", open: async (page) => {
           await page.getByRole("button", { name: "Действия с целью", exact: true }).click();
           await page.getByRole("button", { name: "Удалить цель", exact: true }).click();
         },
       })),
       // LFS-217: editing an unmeasured goal shows the definition fields of the «Новая цель» dialog; a measured one only the hint.
       ...[{ name: "goal-edit", id: unmeasuredId }, { name: "goal-edit-measured", id: goalId }].map(({ name, id }): Shot => ({
-        name, path: `/goals/${id}`, mockup: "10-domain-new-goal.png", open: async (page) => {
+        name, path: `/goals/${id}?view=list`, mockup: "10-domain-new-goal.png", open: async (page) => {
           await page.getByRole("button", { name: "Действия с целью", exact: true }).click();
           await page.getByRole("button", { name: "Изменить цель", exact: true }).click();
           await page.getByRole("dialog", { name: "Изменить цель" }).waitFor();

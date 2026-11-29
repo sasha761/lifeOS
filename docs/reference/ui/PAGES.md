@@ -13,7 +13,7 @@
 | `/` | Обзор | LFS-103, 204 | `04-progress.png` (компоновка), `01-main.png` (стиль) |
 | `/dashboard` | Dashboard шести сфер | LFS-204 | `04-progress.png`, только данные Stage 2 |
 | `/goals` | Цели: доска (по умолчанию) и список с переключателем | LFS-208, 224, 229 | `33-goals-board.png`, `34-goals-board-drag.png`, `32-goals-list.png`, `44-mobile-goals.png`; `09-goals.png` заменён ими (LFS-223) |
-| `/goals/[id]` | Цель: прогресс, измерения, история | LFS-206–208, 210, 224–226 | панель в `32-goals-list.png`, `35-goals-board-open.png`, `36-goals-list-no-measure.png`; окна измерения — `37-measure-dialogs.png` |
+| `/goals/[id]` | Цель: прогресс, измерения, история. `?view=board` открывает панель поверх доски | LFS-206–208, 210, 224–226, 229 | панель в `32-goals-list.png`, `35-goals-board-open.png`, `36-goals-list-no-measure.png`, `44-mobile-goals.png`, окна измерения в `37-measure-dialogs.png` |
 | `/goals/new` | Новая цель: мастер вопросов | LFS-208, 228 | `42-goal-new.png`, `43-goal-new-steps.png`, `45-mobile-wizards.png`; диалог из `10-domain-new-goal.png` заменён ими |
 | `/domains/[domainKey]` | Страница сферы | LFS-203 | `10-domain-new-goal.png` (страница); «+ Цель в сфере» — `43-goal-new-steps.png` |
 | `/settings` | Профиль, часовой пояс, язык | LFS-202 | `16-settings.png` |

@@ -72,7 +72,7 @@ NestJS/Prisma, микросервисы или другой стек требу�
 | `/` | `apps/web/app/(web)/page.tsx` | Обзор шести сфер из кодового реестра, без персональных чисел/процентов |
 | `/domains/<key>` (ровно 6 ключей) | `apps/web/app/(web)/domains/[domainKey]/page.tsx` | Гостю — описание сферы; после входа — цели сферы и последние действия в ней (LFS-213). Неизвестный ключ — 404 (`proxy.ts`) |
 | `/dashboard` | `apps/web/app/(web)/dashboard` | «Мой кабинет»: шесть сфер, сроки, последние действия (LFS-204, 213), сферы в фокусе (LFS-219) |
-| `/goals`, `/goals/[id]` | `apps/web/app/(web)/goals/(browse)` | Список в `layout.tsx`, панель цели в страницах (LFS-208, 213) |
+| `/goals`, `/goals/[id]` | `apps/web/app/(web)/goals/(browse)` | Доска и список в `layout.tsx`, общая панель цели в страницах (LFS-229) |
 | `/goals/new` | `apps/web/app/(web)/goals/new`, `(web)/@modal/(.)goals/new` | Прямой заход — страница, переход внутри приложения — диалог (LFS-212) |
 | `/settings` | `apps/web/app/(web)/settings` | Профиль, выход, timezone/locale (LFS-202, 213) |
 | `/onboarding` | `apps/web/app/(onboarding)/onboarding` | Мастер начальной настройки (LFS-219) |
@@ -189,7 +189,9 @@ API, контракты, схема БД и runtime не менялись.
 
 LFS-213: журнал действий `GET /api/v1/activity` — contracts `activity.ts`, DB `createActivityReadRepository`
 (один owner-scoped запрос на существующих индексах), domain `createActivityReader` с общей для Dashboard
-нормализацией записей. `/goals` разделён на route group `goals/(browse)`: список в layout, панель цели в страницах.
+нормализацией записей. `/goals` разделён на route group `goals/(browse)`. Layout сохраняет доску или список при навигации между целями.
+`view` в URL определяет вид, а cookie запоминает выбор для ссылок без параметра. На доске общая панель открывается поверх
+колонок. Перетаскивание и меню панели используют существующий идемпотентный `PATCH /api/v1/goals/:goalId` (LFS-229).
 Неизвестная сфера отвечает 404 через rewrite в `proxy.ts`. Миграций нет.
 
 LFS-216: `GoalsService.deleteGoal` и `DELETE /api/v1/goals/:goalId` удаляют активную или архивную цель в одной

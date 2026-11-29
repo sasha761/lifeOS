@@ -10,6 +10,7 @@ import { daysUntil, formatDaysLeft } from "../../lib/dashboard-presentation.ts";
 import { getGoalsData, GoalRequestError } from "../../lib/goals-api-client.ts";
 import { domainPresentation } from "../../lib/domain-presentation.ts";
 import { formatGoalPercent, formatGoalValue, formatProgressAmount, measurementLabels, phaseLabel, remainingToTarget } from "../../lib/goal-presentation.ts";
+import { goalPhaseCommand } from "../../lib/goals-view.ts";
 import { useDismiss } from "../../lib/use-dismiss.ts";
 import { formatDate, formatDateTime, formatShortDateTime } from "../../lib/user-preferences.ts";
 import { FormAlert } from "../auth/form-parts.tsx";
@@ -19,7 +20,7 @@ import { SectionCard } from "../ui/section-card.tsx";
 import { SourceLabel } from "../ui/source-label.tsx";
 import { GoalForm } from "./goal-form.tsx";
 import { MeasurementForm } from "./measurement-form.tsx";
-import { ExampleChip, GoalStatusChip, LoadState, Modal, MutationError, useGoalData, useGoalMutation } from "./shared.tsx";
+import { CloseButton, ExampleChip, GoalStatusChip, LoadState, Modal, MutationError, useGoalData, useGoalMutation } from "./shared.tsx";
 import type { DomainChoice } from "./shared.tsx";
 
 type DialogState = { mode: "goal" | "add" | "archive" | "deleteGoal" } | { mode: "edit" | "delete"; row: GoalMeasurement };
@@ -126,6 +127,22 @@ export function DeleteGoalDialog({ id, close, onDeleted }: { id: string; close()
   </Modal>;
 }
 
+export function ArchiveGoalDialog({ id, close, onArchived }: { id: string; close(): void; onArchived(value: GoalDetails): void }) {
+  const action = useGoalMutation();
+  return <Modal title="Архивировать цель?" busy={action.pending || action.uncertain} close={close}>
+    <div className="grid gap-5">
+      <MutationError error={action.error} uncertain={action.uncertain} />
+      <p className="text-sm leading-7">Цель и её измерения сохранятся в архиве. Добавление, исправление и удаление измерений будут закрыты. Вернуть цель в активные в этом этапе нельзя.</p>
+      <div className="flex flex-wrap justify-end gap-2.5">
+        <button data-dialog-initial-focus disabled={action.pending || action.uncertain} className="action-link-secondary action-compact disabled:opacity-50" onClick={close}>Отмена</button>
+        <button disabled={action.pending} className="action-link action-compact disabled:opacity-50"
+          onClick={() => void action.save({ url: `/api/v1/goals/${id}`, method: "PATCH", body: { status: "archived" } }, goalDetailsSchema, onArchived)}>
+          {action.pending ? "Сохраняем…" : action.uncertain ? "Повторить запрос" : "Подтвердить архивирование"}</button>
+      </div>
+    </div>
+  </Modal>;
+}
+
 /** «Как считается ›», «История изменений · N ›» (mockup 32): a toggle for a section of the panel below it. */
 function Disclosure({ open, controls, onToggle, className, children }: { open: boolean; controls: string; onToggle(): void; className?: string; children: ReactNode }) {
   return <button type="button" aria-expanded={open} aria-controls={controls} onClick={onToggle}
@@ -177,7 +194,9 @@ function GoalActions({ edit, archive, deleteGoal, setPhase, phase, active, disab
  * Header with «сфера · вид · срок» and «⋯», progress, one main button, measurements; «Как считается» and the goal's own
  * journal («История изменений») open below on demand.
  */
-export function GoalPanel({ id, preferences, domains, onChanged, onDeleted }: { id: string; preferences: UserPreferences; domains: DomainChoice[]; onChanged?(): void; onDeleted(): void }) {
+export function GoalPanel({ id, preferences, domains, onChanged, onDeleted, onClose }: {
+  id: string; preferences: UserPreferences; domains: DomainChoice[]; onChanged?(): void; onDeleted(): void; onClose?(): void;
+}) {
   const detail = useGoalData(`/api/v1/goals/${id}`, goalDetailsSchema);
   const history = useGoalData(`/api/v1/goals/${id}/measurements?limit=20`, measurementsPageSchema);
   // One entry more than shown tells whether to write «10+» (the feed has no total).
@@ -209,13 +228,17 @@ export function GoalPanel({ id, preferences, domains, onChanged, onDeleted }: { 
   }
   function open(value: DialogState) { setDialogBusy(false); setDialog(value); }
   function changePhase(phase: GoalPhase) {
-    void phaseAction.save({ url: `/api/v1/goals/${id}`, method: "PATCH", body: { phase } }, goalDetailsSchema, () => {
+    void phaseAction.save(goalPhaseCommand(id, phase), goalDetailsSchema, () => {
       setMessage(`Статус цели: «${GOAL_PHASE_LABELS[phase]}».`);
       detail.reload(); journal.reload(); onChanged?.();
     });
   }
+  const panelClass = onClose ? "rounded-none ring-0 [--card-spacing:--spacing(4)] sm:[--card-spacing:--spacing(6)]" : undefined;
+  const closeButton = onClose && <CloseButton onClick={onClose} initialFocus />;
   const value = detail.data;
-  if (!value || detail.error) return <SectionCard titleId="goal-panel-title" title="Цель и измерения"><LoadState loading={detail.loading} error={detail.error} retry={detail.reload} /></SectionCard>;
+  if (!value || detail.error) return <SectionCard titleId="goal-panel-title" title="Цель и измерения" action={closeButton} className={panelClass}>
+    <LoadState loading={detail.loading} error={detail.error} retry={detail.reload} />
+  </SectionCard>;
   const { goal } = value;
   const active = goal.status === "active";
   const domainLabel = domains.find((domain) => domain.key === goal.domain_key)?.label;
@@ -228,12 +251,12 @@ export function GoalPanel({ id, preferences, domains, onChanged, onDeleted }: { 
     : goal.measurement_mode === "contributions" ? labels?.group.toLowerCase()
     : goal.direction === "increase" ? "увеличить ↑" : "уменьшить ↓";
   const detailAction = labels?.entry.toLowerCase() ?? "измерение";
-  return <SectionCard titleId="goal-panel-title" title={goal.title} icon={<DomainIcon domain={goal.domain_key} />} aria-busy={detail.loading}
+  return <SectionCard titleId="goal-panel-title" title={goal.title} icon={<DomainIcon domain={goal.domain_key} />} aria-busy={detail.loading} className={panelClass}
     titleAddon={<><GoalStatusChip goal={goal} />{goal.origin === "starter" && <ExampleChip />}</>}
     description={<span className="block pl-[38px] tabular-nums" data-testid="goal-meta">{domainLabel && <>{domainLabel} · </>}{kind}
       {/* The start of a goal without measurements is in its status block (mockup 36). */}
       {goal.kind === "numeric" && goal.starts_at && <> · с {day(goal.starts_at)}</>}{goal.due_at && <> · до {day(goal.due_at)}</>}</span>}
-    action={<GoalActions active={active} phase={goal.phase} disabled={detail.loading} setPhase={changePhase} edit={() => open({ mode: "goal" })} archive={() => open({ mode: "archive" })} deleteGoal={() => open({ mode: "deleteGoal" })} />}
+    action={<><GoalActions active={active} phase={goal.phase} disabled={detail.loading} setPhase={changePhase} edit={() => open({ mode: "goal" })} archive={() => open({ mode: "archive" })} deleteGoal={() => open({ mode: "deleteGoal" })} />{closeButton}</>}
     contentClassName="grid gap-3.5">
     {message && <div role="status" className="rounded-[10px] border border-st-green/40 bg-st-green/10 px-3 py-2.5 text-sm">{message}</div>}
     <MutationError error={phaseAction.error} uncertain={phaseAction.uncertain} />
@@ -292,19 +315,18 @@ export function GoalPanel({ id, preferences, domains, onChanged, onDeleted }: { 
       </ol>}
     </section>
     {dialog?.mode === "deleteGoal" && <DeleteGoalDialog id={id} close={() => setDialog(null)} onDeleted={onDeleted} />}
-    {dialog && dialog.mode !== "deleteGoal" && <Modal title={dialog.mode === "goal" ? "Изменить цель" : dialog.mode === "add" ? labels?.add ?? "" : dialog.mode === "edit" ? labels?.edit ?? "" : dialog.mode === "delete" ? `Удалить ${detailAction}?` : "Архивировать цель?"}
+    {dialog?.mode === "archive" && <ArchiveGoalDialog id={id} close={() => setDialog(null)} onArchived={() => saved("Цель перенесена в архив. История сохранена.")} />}
+    {dialog && dialog.mode !== "deleteGoal" && dialog.mode !== "archive" && <Modal title={dialog.mode === "goal" ? "Изменить цель" : dialog.mode === "add" ? labels?.add ?? "" : dialog.mode === "edit" ? labels?.edit ?? "" : `Удалить ${detailAction}?`}
       busy={dialogBusy || action.pending || action.uncertain} close={() => setDialog(null)}>
       {dialog.mode === "goal" && <GoalForm initial={goal} definitionEditable={goal.kind === "numeric" && (value.progress.measurementCount === 0 || onlyExamples)} measurementModeLocked={value.progress.measurementModeLocked} replacesExample={onlyExamples} domains={domains} preferences={preferences} onBusyChange={setDialogBusy} saved={() => saved("Изменения цели сохранены.")}
         cancel={<button type="button" disabled={dialogBusy} onClick={() => setDialog(null)} className="action-link-secondary action-compact disabled:opacity-50">Отмена</button>} />}
       {(dialog.mode === "add" || dialog.mode === "edit") && goal.kind === "numeric" && <MeasurementForm goal={goal} progress={value.progress} close={() => setDialog(null)} initial={dialog.mode === "edit" ? dialog.row : undefined} replacesExample={dialog.mode === "add" && onlyExamples} preferences={preferences} onBusyChange={setDialogBusy} saved={() => saved(dialog.mode === "add" ? "Измерение добавлено." : "Измерение исправлено.")} />}
-      {(dialog.mode === "delete" || dialog.mode === "archive") && <div className="grid gap-5"><MutationError error={action.error} uncertain={action.uncertain} />
-        <p className="text-sm leading-7">{dialog.mode === "delete" ? <>Будет удалена запись <strong>{goal.kind === "numeric" ? formatGoalValue(dialog.row.value, goal, preferences.locale) : dialog.row.value}</strong> от {formatDateTime(new Date(dialog.row.measured_at), preferences)}. Прогресс обновится, а факт удаления останется в журнале.</>
-          : "Цель и её измерения сохранятся в архиве. Добавление, исправление и удаление измерений будут закрыты. Вернуть цель в активные в этом этапе нельзя."}</p>
+      {dialog.mode === "delete" && <div className="grid gap-5"><MutationError error={action.error} uncertain={action.uncertain} />
+        <p className="text-sm leading-7">Будет удалена запись <strong>{goal.kind === "numeric" ? formatGoalValue(dialog.row.value, goal, preferences.locale) : dialog.row.value}</strong> от {formatDateTime(new Date(dialog.row.measured_at), preferences)}. Прогресс обновится, а факт удаления останется в журнале.</p>
         <div className="flex flex-wrap justify-end gap-2.5"><button autoFocus disabled={action.pending || action.uncertain} className="action-link-secondary action-compact disabled:opacity-50" onClick={() => setDialog(null)}>Отмена</button>
           <button disabled={action.pending} className="action-link action-compact disabled:opacity-50" onClick={() => {
-            if (dialog.mode === "delete") void action.save({ url: `/api/v1/goal-measurements/${dialog.row.id}`, method: "DELETE" }, goalMeasurementDeletionSchema, () => saved("Измерение удалено. Прогресс обновлён."));
-            else void action.save({ url: `/api/v1/goals/${id}`, method: "PATCH", body: { status: "archived" } }, goalDetailsSchema, () => saved("Цель перенесена в архив. История сохранена."));
-          }}>{action.pending ? "Сохраняем…" : action.uncertain ? "Повторить запрос" : dialog.mode === "delete" ? "Подтвердить удаление" : "Подтвердить архивирование"}</button></div></div>}
+            void action.save({ url: `/api/v1/goal-measurements/${dialog.row.id}`, method: "DELETE" }, goalMeasurementDeletionSchema, () => saved("Измерение удалено. Прогресс обновлён."));
+          }}>{action.pending ? "Сохраняем…" : action.uncertain ? "Повторить запрос" : "Подтвердить удаление"}</button></div></div>}
     </Modal>}
   </SectionCard>;
 }

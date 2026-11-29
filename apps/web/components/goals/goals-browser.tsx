@@ -4,25 +4,32 @@ import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { ArrowLeft, Plus, Target, Trash2 } from "lucide-react";
+import { ArrowLeft, Columns3, List, Plus, Target, Trash2 } from "lucide-react";
 import { dashboardSchema, domainKeySchema, goalStatusSchema, goalsPageSchema } from "@lifeos/contracts";
 import type { DomainKey, GoalDetails, GoalsPage, UserPreferences } from "@lifeos/contracts";
 import { dashboardTotals, plural } from "../../lib/dashboard-presentation.ts";
-import { getGoalsData, GoalRequestError } from "../../lib/goals-api-client.ts";
+import { getGoalsBoard, getGoalsData, GoalRequestError } from "../../lib/goals-api-client.ts";
 import { domainPresentation } from "../../lib/domain-presentation.ts";
 import { formatGoalPercent, formatProgressAmount } from "../../lib/goal-presentation.ts";
+import { GOALS_VIEW_COOKIE, parseGoalsView } from "../../lib/goals-view.ts";
+import type { GoalsView } from "../../lib/goals-view.ts";
 import { formatDate } from "../../lib/user-preferences.ts";
 import { FormAlert } from "../auth/form-parts.tsx";
 import { Card } from "../ui/card.tsx";
 import { DomainIcon } from "../ui/domain-icon.tsx";
+import { ModalDialog } from "../ui/modal-dialog.tsx";
 import { PageHeader } from "../ui/page-header.tsx";
 import { ProgressBar } from "../ui/progress-bar.tsx";
 import { SegmentedTabs } from "../ui/segmented-tabs.tsx";
 import { DeleteGoalDialog, GoalPanel } from "./goal-detail.tsx";
+import { GoalsBoard } from "./goals-board.tsx";
 import { ExampleChip, GoalStatusChip, LoadState, useGoalData } from "./shared.tsx";
 import type { DomainChoice } from "./shared.tsx";
 
-type Browser = { preferences: UserPreferences; domains: DomainChoice[]; firstId: string | null; filters: string; deletedId: string | null; reloadList(): void; deleted(id: string): void };
+type Browser = {
+  preferences: UserPreferences; domains: DomainChoice[]; view: GoalsView; firstId: string | null; deletedId: string | null;
+  reloadList(): void; deleted(id: string): void; closeGoal(id: string): void;
+};
 const BrowserContext = createContext<Browser | null>(null);
 const GOAL_FORMS = ["активная цель", "активные цели", "активных целей"] as const;
 
@@ -76,36 +83,45 @@ export function GoalRow({ value, label, preferences, href, selected, onDelete }:
 }
 
 /**
- * /goals and /goals/[id] (mockup 09, LFS-213): header with real counts, filters, the list and — from 1024px — the panel
- * of the chosen goal beside it. It lives in the route layout, so choosing a goal keeps the list, its pages and the
- * focused link. Without an id the first goal of the list is shown; on narrow screens the list and the goal are
- * separate screens.
+ * The shared layout keeps the board or list mounted while the goal route opens or closes its panel.
  */
-export function GoalsBrowser({ preferences, domains, children }: { preferences: UserPreferences; domains: DomainChoice[]; children: ReactNode }) {
+export function GoalsBrowser({ preferences, domains, savedView, children }: {
+  preferences: UserPreferences; domains: DomainChoice[]; savedView: GoalsView; children: ReactNode;
+}) {
   const router = useRouter();
   const [deletedId, setDeletedId] = useState<string | null>(null);
   const search = useSearchParams();
+  const explicitView = parseGoalsView(search.get("view"));
+  const [remembered, setRemembered] = useState(savedView);
+  const view = explicitView ?? remembered;
+  useEffect(() => {
+    if (!explicitView) return;
+    document.cookie = `${GOALS_VIEW_COOKIE}=${explicitView}; Path=/goals; Max-Age=31536000; SameSite=Lax`;
+    setRemembered(explicitView);
+  }, [explicitView]);
   const params = useParams<{ id?: string }>();
   const selectedId = typeof params.id === "string" ? params.id.toLowerCase() : null;
   const domainKey = domainKeySchema.safeParse(search.get("domain_key")).data;
   // No `status` means active goals; any other value that is not a status shows all of them.
   const parsedStatus = goalStatusSchema.safeParse(search.get("status") ?? "active");
   const status = parsedStatus.success ? parsedStatus.data : undefined;
-  const query = new URLSearchParams({ limit: "20" });
+  const query = new URLSearchParams({ limit: view === "board" ? "50" : "20" });
   if (domainKey) query.set("domain_key", domainKey);
-  if (status) query.set("status", status);
+  if (view === "list" && status) query.set("status", status);
   const url = `/api/v1/goals?${query}`;
+  const filterView = explicitView ?? (view === "board" ? view : undefined);
   const filters = new URLSearchParams();
+  if (filterView) filters.set("view", filterView);
   if (domainKey) filters.set("domain_key", domainKey);
-  if (search.get("status") !== null) filters.set("status", status ?? "all");
+  if (view === "list" && search.get("status") !== null) filters.set("status", status ?? "all");
   const filterSuffix = filters.size ? `?${filters}` : "";
 
-  const resource = useGoalData(url, goalsPageSchema);
+  const resource = useGoalData(url, goalsPageSchema, view === "board" ? getGoalsBoard : getGoalsData);
   const counts = useGoalData("/api/v1/dashboard", dashboardSchema);
-  const [more, setMore] = useState<{ url: string; page: GoalsPage } | null>(null);
+  const [more, setMore] = useState<{ url: string; page: GoalsPage; snapshot?: GoalsPage | null } | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const data = more?.url === url ? more.page : resource.data;
+  const data = more?.url === url && (view === "list" || more.snapshot === resource.data) ? more.page : resource.data;
   // «Удалить» on a row (LFS-224): the goal whose confirmation is open; after a deletion, the row to focus.
   const [removing, setRemoving] = useState<string | null>(null);
   const focusAfter = useRef<string | null>(null);
@@ -123,19 +139,32 @@ export function GoalsBrowser({ preferences, domains, children }: { preferences: 
 
   const createUrl = `/goals/new${domainKey ? `?domain_key=${domainKey}` : ""}`;
   // Every filter is a link; the other filter is kept.
-  const href = (next: { domain?: DomainKey | null; status?: "active" | "archived" | "all" }) => {
+  const href = (next: { view?: GoalsView; domain?: DomainKey | null; status?: "active" | "archived" | "all" }) => {
+    const nextView = next.view ?? view;
     const params = new URLSearchParams();
+    const urlView = next.view ?? filterView;
+    if (urlView) params.set("view", urlView);
     const domain = next.domain === undefined ? domainKey : next.domain;
-    const view = next.status ?? (status ?? "all");
+    const nextStatus = next.status ?? (status ?? "all");
     if (domain) params.set("domain_key", domain);
-    if (view !== "active") params.set("status", view);
-    return `/goals${params.size ? `?${params}` : ""}`;
+    if (nextView === "list" && nextStatus !== "active") params.set("status", nextStatus);
+    return params.size ? `/goals?${params}` : "/goals";
   };
   const labelOf = (key: DomainKey) => domains.find((domain) => domain.key === key)?.label ?? key;
   const loaded = data && !resource.error && !resource.loading;
   const items = loaded ? data.items : [];
-  const firstId = items[0]?.goal.id ?? null;
+  const firstId = view === "list" ? items[0]?.goal.id ?? null : null;
   const shown = selectedId ?? firstId;
+  const goalHref = (id: string) => `/goals/${id}${filterSuffix}`;
+  function closeGoal(id: string) {
+    focusAfter.current = id;
+    router.replace(`/goals${filterSuffix}`, { scroll: false });
+  }
+  function moveOnBoard(updated: GoalDetails) {
+    if (!data) return;
+    setMore({ url, snapshot: resource.data, page: { ...data, items: data.items.map((item) => item.goal.id === updated.goal.id ? updated : item) } });
+    counts.reload();
+  }
   /**
    * After a deletion (from a row or from the panel) the list and the counters are read again. The deleted goal, when it
    * was the open one, gives way to the first goal of the list; focus goes to the next row (or the previous, or the list).
@@ -151,10 +180,12 @@ export function GoalsBrowser({ preferences, domains, children }: { preferences: 
   // Focus moves once the reloaded list no longer has the deleted goal and is on screen (not behind /goals/[id] on a phone).
   useEffect(() => {
     const target = focusAfter.current;
-    if (!target || !loaded || selectedId === deletedId || items.some((value) => value.goal.id === deletedId)) return;
+    if (!target || !loaded || (selectedId !== null && (view === "board" || selectedId === deletedId))
+      || items.some((value) => value.goal.id === deletedId)) return;
     focusAfter.current = null;
-    (list.current?.querySelector<HTMLElement>(`[data-goal-link="${target}"]`) ?? list.current)?.focus();
-  }, [loaded, items, selectedId, deletedId]);
+    const link = list.current?.querySelector<HTMLElement>(`[data-goal-link="${target}"]`);
+    (link?.getClientRects().length ? link : list.current)?.focus({ preventScroll: true });
+  }, [loaded, items, selectedId, deletedId, view]);
   // Exact counts from the Dashboard read model (no extra API); with a sphere filter, that sphere's counts.
   const totals = counts.data ? dashboardTotals(counts.data) : null;
   const sphere = counts.data && domainKey ? counts.data.domains.find((value) => value.key === domainKey) : undefined;
@@ -164,35 +195,44 @@ export function GoalsBrowser({ preferences, domains, children }: { preferences: 
     ? <><strong className="font-semibold text-foreground"><span className="tabular-nums">{totals.active}</span> {plural(totals.active, GOAL_FORMS)} в <span className="tabular-nums">{totals.spheres}</span> {plural(totals.spheres, ["сфере", "сферах", "сферах"])}.</strong>{" "}</>
     : null;
 
-  return <BrowserContext.Provider value={{ preferences, domains, firstId, filters: filterSuffix, deletedId, reloadList, deleted }}>
+  const listDetail = view === "list" && selectedId !== null;
+  return <BrowserContext.Provider value={{ preferences, domains, view, firstId, deletedId, reloadList, deleted, closeGoal }}>
     {deletedId && <div role="status" className="mb-4 rounded-lg border border-st-green/40 bg-st-green/10 px-3 py-2.5 text-sm">Цель удалена</div>}
-    <div className={selectedId ? "max-lg:hidden" : undefined}>
-      <PageHeader title="Цели" description={<>{lead}Процент — только по вашим измерениям.</>}
+    <div className={listDetail ? "max-lg:hidden" : undefined}>
+      <PageHeader title="Цели" compactOnMobile={view === "board"} description={<>{lead}Процент — только по вашим измерениям.</>}
         actions={<>
-          <SegmentedTabs size="sm" label="Статус целей" items={[
+          {view === "list" && <SegmentedTabs size="sm" label="Статус целей" items={[
             { href: href({ status: "active" }), label: "Активные", active: status === "active", count: activeCount },
             { href: href({ status: "archived" }), label: "В архиве", active: status === "archived", count: archivedCount },
             { href: href({ status: "all" }), label: "Все", active: status === undefined },
-          ]} />
+          ]} />}
           <Link href={createUrl} aria-label="Новая цель" className="action-link action-compact"><Plus aria-hidden="true" className="size-4" />Цель</Link>
         </>} />
-      <SegmentedTabs size="sm" label="Сфера целей" className="mt-4" items={[
-        { href: href({ domain: null }), label: "Все сферы", active: domainKey === undefined },
-        ...domains.map((domain) => ({ href: href({ domain: domain.key }), label: domain.label, active: domainKey === domain.key })),
-      ]} />
+      <div className="mt-4 flex min-w-0 flex-col items-start gap-3 md:flex-row md:items-center md:justify-between">
+        <SegmentedTabs size="sm" label="Вид целей" className="shrink-0 md:order-2" items={[
+          { href: href({ view: "board" }), label: <><Columns3 aria-hidden="true" className="size-3" />Доска</>, active: view === "board" },
+          { href: href({ view: "list" }), label: <><List aria-hidden="true" className="size-3" />Список</>, active: view === "list" },
+        ]} />
+        <SegmentedTabs size="sm" label="Сфера целей" className="max-md:rounded-full" items={[
+          { href: href({ domain: null }), label: "Все сферы", active: domainKey === undefined },
+          ...domains.map((domain) => ({ href: href({ domain: domain.key }), label: domain.label, active: domainKey === domain.key })),
+        ]} />
+      </div>
     </div>
-    {selectedId && <Link href={`/goals${filterSuffix}`} className="mb-3 inline-flex min-h-11 items-center gap-2 rounded-full pr-3 text-sm text-muted-foreground transition-colors duration-[120ms] hover:text-foreground lg:hidden">
+    {listDetail && <Link href={`/goals${filterSuffix}`} className="mb-3 inline-flex min-h-11 items-center gap-2 rounded-full pr-3 text-sm text-muted-foreground transition-colors duration-[120ms] hover:text-foreground lg:hidden">
       <ArrowLeft aria-hidden="true" className="size-4" />Все цели</Link>}
-    <div className={`grid items-start gap-4 lg:mt-4 ${shown ? "lg:grid-cols-[minmax(0,1fr)_440px]" : ""} ${selectedId ? "" : "mt-4"}`}>
-      <section ref={list} tabIndex={-1} aria-label="Список целей" className={`min-w-0 rounded-xl ${selectedId ? "max-lg:hidden" : ""}`}>
+    <div className={`grid items-start gap-4 lg:mt-4 ${view === "list" && shown ? "lg:grid-cols-[minmax(0,1fr)_440px]" : ""} ${listDetail ? "" : "mt-4"}`}>
+      <section ref={list} tabIndex={-1} aria-label={view === "board" ? "Доска целей" : "Список целей"} className={`min-w-0 rounded-xl ${listDetail ? "max-lg:hidden" : ""}`}>
         <LoadState loading={resource.loading} error={resource.error} retry={reloadList} />
-        {loaded && <>
+        {loaded && view === "board" && <GoalsBoard items={items} preferences={preferences} labelOf={labelOf} selected={selectedId} hrefOf={goalHref}
+          onDelete={setRemoving} onMoved={moveOnBoard} />}
+        {loaded && view === "list" && <>
           {!items.length ? <div className="rounded-2xl border border-dashed border-border-strong px-5 py-12 text-center">
             <Target aria-hidden="true" className="mx-auto mb-4 size-8 text-primary" /><h2 className="text-xl font-semibold">Целей пока нет</h2>
             <p className="mx-auto mt-3 max-w-md text-sm leading-6 text-muted-foreground">{status === "archived" ? "Здесь появятся архивные цели. Их измерения и история сохранятся." : "Начните с одной цели. Первое измерение покажет, где вы сейчас, без выдуманных процентов."}</p>
             <Link href={createUrl} className="action-link action-compact mt-6">Создать цель</Link></div>
             : <ul className="grid gap-2">{items.map((value) => <li key={value.goal.id}>
-              <GoalRow value={value} label={labelOf(value.goal.domain_key)} preferences={preferences} href={`/goals/${value.goal.id}${filterSuffix}`} selected={value.goal.id === shown && (selectedId ? true : "wide")}
+              <GoalRow value={value} label={labelOf(value.goal.domain_key)} preferences={preferences} href={goalHref(value.goal.id)} selected={value.goal.id === shown && (selectedId ? true : "wide")}
                 onDelete={() => setRemoving(value.goal.id)} /></li>)}</ul>}
           {error && <div className="mt-5"><FormAlert tone="error">{error}</FormAlert></div>}
           {data.nextCursor && <button onClick={loadMore} disabled={pending} className="action-link-secondary action-compact mt-5 disabled:opacity-50">{pending ? "Загружаем…" : "Показать ещё цели"}</button>}
@@ -212,7 +252,12 @@ export function SelectedGoal({ id }: { id?: string }) {
   const browser = useContext(BrowserContext);
   const target = id?.toLowerCase() ?? browser?.firstId;
   if (!browser || !target || browser.deletedId === target) return null;
+  const panel = <GoalPanel key={target} id={target} preferences={browser.preferences} domains={browser.domains}
+    onChanged={browser.reloadList} onDeleted={() => browser.deleted(target)}
+    onClose={browser.view === "board" ? () => browser.closeGoal(target) : undefined} />;
+  if (browser.view === "board") return <ModalDialog labelledBy="goal-panel-title" onClose={() => browser.closeGoal(target)} data-testid="goal-drawer"
+    className="m-0 ml-auto h-dvh max-h-dvh w-full max-w-none border-0 lg:max-w-[460px] lg:border-l motion-safe:transition-transform motion-safe:duration-200 motion-safe:starting:translate-x-full">{panel}</ModalDialog>;
   return <div className={`min-w-0 lg:sticky lg:top-4 ${id ? "" : "max-lg:hidden"}`}>
-    <GoalPanel key={target} id={target} preferences={browser.preferences} domains={browser.domains} onChanged={browser.reloadList} onDeleted={() => browser.deleted(target)} />
+    {panel}
   </div>;
 }

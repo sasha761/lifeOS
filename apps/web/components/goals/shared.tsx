@@ -16,7 +16,7 @@ import type { GoalFieldErrors } from "../../lib/goal-form-input.ts";
 export type DomainChoice = { key: DomainKey; label: string };
 export const inputClass = "field-control";
 function signIn() { window.location.assign(`/auth/sign-in?next=${encodeURIComponent(window.location.pathname + window.location.search)}`); }
-export function useGoalData<T extends z.ZodType>(url: string, schema: T) {
+export function useGoalData<T extends z.ZodType>(url: string, schema: T, load = getGoalsData<T>) {
   const [data, setData] = useState<z.infer<T> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -24,13 +24,13 @@ export function useGoalData<T extends z.ZodType>(url: string, schema: T) {
   useEffect(() => {
     const abort = new AbortController();
     setLoading(true); setError(null);
-    getGoalsData(url, schema, abort.signal).then((value) => { if (!abort.signal.aborted) setData(value); }).catch((error: unknown) => {
+    load(url, schema, abort.signal).then((value) => { if (!abort.signal.aborted) setData(value); }).catch((error: unknown) => {
       if (abort.signal.aborted) return;
       if (error instanceof GoalRequestError && error.status === 401) { signIn(); return; }
       setError(error instanceof GoalRequestError ? error.message : "Не удалось загрузить данные. Проверьте соединение.");
     }).finally(() => { if (!abort.signal.aborted) setLoading(false); });
     return () => abort.abort();
-  }, [url, schema, revision]);
+  }, [url, schema, load, revision]);
   return { data, error, loading, reload: () => setRevision((value) => value + 1) };
 }
 export function useGoalMutation() {
@@ -122,8 +122,8 @@ export function Modal({ title, children, close, busy = false, role = "dialog", d
       <CloseButton disabled={busy} onClick={close} /></div>{children}</ModalDialog>;
 }
 /** Round ✕ button of dialogs (mockup `.ib`); the accessible name stays «Закрыть». */
-export function CloseButton({ onClick, disabled }: { onClick(): void; disabled?: boolean }) {
-  return <button type="button" aria-label="Закрыть" disabled={disabled} onClick={onClick}
+export function CloseButton({ onClick, disabled, initialFocus }: { onClick(): void; disabled?: boolean; initialFocus?: boolean }) {
+  return <button type="button" aria-label="Закрыть" disabled={disabled} onClick={onClick} data-dialog-initial-focus={initialFocus || undefined}
     className="inline-flex size-8 shrink-0 items-center justify-center rounded-full border text-muted-foreground transition-colors duration-[120ms] hover:border-border-strong hover:bg-surface-3 hover:text-foreground disabled:opacity-50 pointer-coarse:size-11">
     <X aria-hidden="true" className="size-4" /></button>;
 }

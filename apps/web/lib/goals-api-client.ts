@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import { apiFailureSchema, apiSuccessSchema } from "@lifeos/contracts";
+import type { GoalsPage, goalsPageSchema } from "@lifeos/contracts";
 
 export class GoalRequestError extends Error {
   /** `field`: the rejected item named by the server (LFS-219: the proposed goal of the onboarding wizard). */
@@ -20,6 +21,18 @@ async function responseData<T extends z.ZodType>(response: Response, schema: T):
 }
 export async function getGoalsData<T extends z.ZodType>(url: string, schema: T, signal?: AbortSignal): Promise<z.infer<T>> {
   return responseData(await fetch(url, { credentials: "same-origin", cache: "no-store", signal }), schema);
+}
+
+/** The columns and their counters cover the current filter, including goals beyond the first API page. */
+export async function getGoalsBoard(url: string, schema: typeof goalsPageSchema, signal?: AbortSignal): Promise<GoalsPage> {
+  const items = new Map<string, GoalsPage["items"][number]>();
+  let next: string | null = url;
+  while (next !== null) {
+    const page: GoalsPage = await getGoalsData(next, schema, signal);
+    for (const item of page.items) items.set(item.goal.id, item);
+    next = page.nextCursor === null ? null : `${url}&cursor=${encodeURIComponent(page.nextCursor)}`;
+  }
+  return { items: [...items.values()], nextCursor: null };
 }
 type Command = { url: string; method: "POST" | "PUT" | "PATCH" | "DELETE"; body?: unknown };
 /** An unresolved attempt is immutable. A retry uses the exact body and key, including after a 500. */
