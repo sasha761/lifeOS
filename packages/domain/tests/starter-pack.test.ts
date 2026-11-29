@@ -70,7 +70,7 @@ describe("loading the example", () => {
   it("completes the start of the account in the same transaction; a setup completed before stays as it is (LFS-220)", async () => {
     const fresh = fixture();
     await fresh.service.apply(actor, options);
-    expect(fresh.starts).toEqual([`${actor.userId}:1`]);
+    expect(fresh.starts).toEqual([`${actor.userId}:2`]);
     const completed = fixture(0, true);
     expect(await completed.service.apply(actor, options)).toEqual({ version: 1, created_goals: 7, created_measurements: 7 });
     expect(completed.starts).toHaveLength(1);

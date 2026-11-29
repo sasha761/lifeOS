@@ -79,7 +79,7 @@ function Step({ mark, children }: { mark: string; children: ReactNode }) {
  * account. One component for /dashboard and Settings. A native modal dialog: focus inside, Escape is «✕». From 640px a
  * centred window with two cards (mockups 23 and 31); on a phone a bottom sheet with full-width buttons (mockup 29).
  *
- * - «Начать настройку» stores `in_progress` and opens /onboarding; with a draft it is «Продолжить настройку».
+ * - «Начать настройку» stores `in_progress` and opens /onboarding; a started setup shows «Продолжить настройку».
  * - «Заполнить примером» / «Добавить пример» loads the example; the server completes a setup that is not completed.
  * - «Начать с чистого листа» (first visit only) stores `dismissed`; in Settings «Закрыть» takes its place.
  * - «Начать вопросы» in Settings only opens /onboarding: the earlier answers are its draft, nothing is stored before.
@@ -131,11 +131,9 @@ export function StartDialog({ mode, status, goals, exampleGoals, focus, hasDraft
       short: `${examples.length} ${plural(examples.length, ["примерная цель", "примерные цели", "примерных целей"])} во всех сферах. Можно поправить или удалить. ≈ 10 секунд.` }
     : { long: `Добавим ${examples.length} ${plural(examples.length, ["примерную цель", "примерные цели", "примерных целей"])} во всех шести сферах${goals > 0 ? " рядом с вашими" : ""}. Всё будет помечено «Пример» и удаляется одной кнопкой.`,
       short: `${examples.length} ${plural(examples.length, ["примерная цель", "примерные цели", "примерных целей"])}${goals > 0 ? " рядом с вашими" : ""}, с меткой «Пример». Удаляются одной кнопкой.` };
-  const resumed = first && status === "in_progress";
   const wizardText = first
-    ? { long: resumed ? "Вы уже начали: ответы сохранены, продолжим с того же шага. По ответам предложим цели с вашими цифрами, а вы проверите их перед созданием."
-      : "Несколько коротких вопросов о ваших сферах жизни. По ответам предложим цели с вашими цифрами, а вы проверите их перед созданием.",
-      short: resumed ? "Ответы сохранены, продолжим с того же шага. Предложим цели с вашими цифрами." : "Несколько вопросов о сферах жизни. Предложим цели с вашими цифрами. ≈ 3 минуты." }
+    ? { long: "Несколько коротких вопросов о ваших сферах жизни. По ответам предложим цели, а вы проверите их перед созданием.",
+      short: "Несколько вопросов о сферах жизни. Предложим цели по вашим ответам. ≈ 3 минуты." }
     : { long: `${status === "completed" ? "Пройдите вопросы по сферам ещё раз." : "Ответьте на вопросы по сферам."} Новые цели добавятся к текущим, ничего не удалится.${hasDraft ? " Ответы прошлой настройки подставим как черновик." : ""}`,
       short: `Новые цели добавятся к текущим, ничего не удалится.${hasDraft ? " Прошлые ответы — как черновик." : ""}` };
   const recommended = first ? <StatusChip tone="primary">Рекомендуем</StatusChip> : undefined;

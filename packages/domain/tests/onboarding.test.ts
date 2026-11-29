@@ -9,19 +9,19 @@ const actor = actorFromVerifiedSession("owner");
 const options = { idempotencyKey: "onboarding-1", source: "web" };
 const now = "2026-11-20T10:00:00.000Z";
 const choice = (option: string, values: Record<string, unknown> = {}) =>
-  ({ option, subject: "", direction: "increase", unit: "custom", unit_label: "", baseline: "", target: "", due_at: null, ...values });
+  ({ option, subject: "", currency: "NOK", baseline: "", target: "", starts_at: null, due_at: null, ...values });
 const answers = {
   step: "summary", domains: ["finance", "skills", "health"], unchecked: [],
   extra: [{ domain_key: "work", title: "Отклики", unit: "count", baseline: "0", target: "10", direction: "increase" }],
   spheres: {
-    finance: { skipped: false, choices: [choice("emergency_fund", { unit: "USD", target: "3000", baseline: "500", due_at: "2027-06-30T21:59:59.999Z" })] },
+    finance: { skipped: false, choices: [choice("emergency_fund", { currency: "USD", target: "3000", baseline: "500", due_at: "2027-06-30T21:59:59.999Z" })] },
     skills: { skipped: true, choices: [] },
-    health: { skipped: false, choices: [choice("training", { baseline: "0", target: "3" }), choice("own", { subject: "Пробежать полумарафон", unit_label: "км", baseline: "5", target: "21,1" })] },
+    health: { skipped: false, choices: [choice("training", { baseline: "0", target: "3" }), choice("own", { subject: "Пробежать полумарафон" })] },
   },
 };
 const selected = ["finance.emergency_fund", "health.training", "health.own", "extra.0"];
 const record = (values: Partial<OnboardingStateRecord> = {}): OnboardingStateRecord =>
-  ({ user_id: actor.userId, status: "in_progress", choice: "wizard", answers, catalog_version: 1, completed_at: null, updated_at: now, ...values });
+  ({ user_id: actor.userId, status: "in_progress", choice: "wizard", answers, catalog_version: 2, completed_at: null, updated_at: now, ...values });
 
 const counts = { total: 0, onboarding: 0, examples: 0 };
 const overviewOf = (state: OnboardingStateRecord | null, values: Partial<OnboardingOverviewRecord> = {}): OnboardingOverviewRecord =>
@@ -68,7 +68,7 @@ describe("onboarding state and draft (LFS-219)", () => {
   it("reads a missing row as not started and a draft of another catalog version as none", async () => {
     expect(await fixture().service.get(actor)).toMatchObject({ status: "not_started", choice: null, answers: null, updated_at: null });
     expect((await fixture(record()).service.get(actor)).answers?.step).toBe("summary");
-    expect((await fixture(record({ catalog_version: 2 })).service.get(actor)).answers).toBeNull();
+    expect((await fixture(record({ catalog_version: 1 })).service.get(actor)).answers).toBeNull();
     expect((await fixture(record({ answers: { step: "nowhere" } })).service.get(actor)).answers).toBeNull();
     expect(await rejected(fixture(record({ user_id: "other" })).service.get(actor))).toBeInstanceOf(NotFoundError);
   });
@@ -88,24 +88,18 @@ describe("onboarding state and draft (LFS-219)", () => {
     expect(await rejected(service.saveDraft(actor, answers))).toBeInstanceOf(InvalidInputError);
     expect(unit.state.saveDraft).not.toHaveBeenCalled();
     const state = await service.saveDraft(actor, { answers });
-    expect(state).toMatchObject({ status: "in_progress", choice: "wizard", catalog_version: 1 });
-    expect(unit.state.saveDraft).toHaveBeenCalledWith(actor, expect.objectContaining({ step: "summary" }), 1);
+    expect(state).toMatchObject({ status: "in_progress", choice: "wizard", catalog_version: 2 });
+    expect(unit.state.saveDraft).toHaveBeenCalledWith(actor, expect.objectContaining({ step: "summary" }), 2);
   });
 });
 
-describe("drafts saved with the rhythm step (LFS-222)", () => {
+describe("stored drafts from catalog v1 (LFS-227)", () => {
   const legacy = { ...answers, step: "rhythm", rhythm: "weekly", timezone: "Europe/Oslo" };
 
-  it("drops the rhythm and the zone of a stored draft and resumes the rhythm step on the summary", async () => {
-    // The same draft as one saved without the old keys, read by the current schema (with its defaults).
-    const current = readStoredOnboardingAnswers(answers);
-    expect(current).not.toBeNull();
-    expect(readStoredOnboardingAnswers(legacy)).toEqual(current);
-    expect(readStoredOnboardingAnswers({ ...legacy, step: "health" })?.step).toBe("health");
-    const state = await fixture(record({ answers: legacy })).service.get(actor);
-    expect(state.answers).toEqual(current);
-    expect(state.answers).not.toHaveProperty("rhythm");
-    expect(state.answers).not.toHaveProperty("timezone");
+  it("does not offer the draft even after choosing to start the wizard again", async () => {
+    const { service } = fixture(record({ answers: legacy, catalog_version: 1 }));
+    expect(await service.get(actor)).toMatchObject({ status: "in_progress", catalog_version: 2, answers: null });
+    expect((await service.update(actor, { status: "in_progress", choice: "wizard" })).answers).toBeNull();
   });
 
   it("still refuses a stored draft that is broken in another way, and a new draft or completion with the old keys", async () => {
@@ -127,7 +121,7 @@ describe("start choice (LFS-220)", () => {
     expect(await service.update(actor, { status: "in_progress", choice: "wizard" })).toMatchObject({ status: "in_progress", choice: "wizard", answers: null });
     expect(await service.update(actor, { status: "dismissed", choice: "blank" })).toMatchObject({ status: "dismissed", choice: "blank" });
     expect(await service.update(actor, { status: "dismissed", choice: "blank" })).toMatchObject({ status: "dismissed", choice: "blank" });
-    expect(unit.state.choose).toHaveBeenLastCalledWith(actor, "blank", 1);
+    expect(unit.state.choose).toHaveBeenLastCalledWith(actor, "blank", 2);
     const started = fixture(record());
     expect((await started.service.update(actor, { status: "dismissed", choice: "blank" })).answers?.step).toBe("summary");
   });
@@ -154,10 +148,11 @@ describe("«Создать N целей» (LFS-219)", () => {
   it("creates exactly the ticked goals as onboarding goals with their audit, no measurement, and completes the setup", async () => {
     const { service, goals, events, commands, completed, transaction } = fixture();
     expect(await service.complete(actor, { answers, selected: ["health.own", "finance.emergency_fund", "extra.0"] }, options))
-      .toEqual({ catalog_version: 1, created_goals: 3 });
+      .toEqual({ catalog_version: 2, created_goals: 3 });
     // Proposal order, not click order: spheres in registry order, the extra goals last.
     expect(goals.map((goal) => [goal.title, goal.origin])).toEqual([["Подушка безопасности", "onboarding"], ["Пробежать полумарафон", "onboarding"], ["Отклики", "onboarding"]]);
-    expect(goals[1]).toMatchObject({ unit: "custom", unit_label: "км", baseline: "5", target: "21.1" });
+    expect(goals[0]).toMatchObject({ kind: "numeric", measurement_mode: "contributions" });
+    expect(goals[1]).toMatchObject({ kind: "unmeasured", unit: null, baseline: null, target: null });
     expect(events.map((event) => [event.event_type, event.goal_id])).toEqual(goals.map((goal) => ["goal.created", goal.id]));
     expect(commands[0]).toMatchObject({ operation: "onboarding.complete", source: "web", idempotencyKey: "onboarding-1", targetId: null });
     // Only «сферы в фокусе»: the time zone is not written by the setup (LFS-222).

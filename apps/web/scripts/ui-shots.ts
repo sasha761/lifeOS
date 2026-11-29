@@ -4,6 +4,8 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "@playwright/test";
 import type { Browser, BrowserContext, Page } from "@playwright/test";
+import type { DomainKey, OnboardingChoice, OnboardingStep } from "@lifeos/contracts";
+import { newOnboardingChoice } from "@lifeos/domain/onboarding";
 import { apiWrite, root, startUiFixture } from "./ui-fixture.ts";
 import type { UiFixture } from "./ui-fixture.ts";
 
@@ -57,18 +59,30 @@ async function seed(fixture: UiFixture) {
 }
 
 /**
- * Draft of the onboarding wizard (LFS-219) for its screenshots: four spheres, one of them skipped, a template answer, a
- * language, two Health choices with «Свой вариант». Test values of the fixture, not the numbers of the mockups.
+ * Draft of the onboarding wizard for its screenshots, with independent test values.
  */
-function onboardingDraft(step: string) {
+function onboardingDraft(step: OnboardingStep, workOption: "course" | "job_search" | "books" | "practice" = "course") {
   const due = (days: number) => new Date(Date.now() + days * day).toISOString();
-  const choice = (option: string, values: Record<string, unknown>) => ({ option, subject: "", direction: "increase", unit: "custom", unit_label: "", baseline: "", target: "", due_at: null, ...values });
-  return { answers: { step, domains: ["languages", "finance", "skills", "health"], extra: [], unchecked: [], spheres: {
-    languages: { skipped: false, choices: [choice("german", { baseline: "1", target: "3", due_at: due(240) })] },
-    finance: { skipped: false, choices: [choice("emergency_fund", { unit: "NOK", target: "60000", baseline: "15000", due_at: due(200) })] },
-    skills: { skipped: true, choices: [] },
-    health: { skipped: false, choices: [choice("training", { baseline: "1", target: "4" }),
-      choice("own", { subject: "Проплыть 2 км без остановки", unit_label: "метров за заплыв", baseline: "600", target: "2000", due_at: due(300) })] },
+  const choice = (domain: DomainKey, option: string, values: Partial<OnboardingChoice>) => ({ ...newOnboardingChoice(domain, option), ...values });
+  const work = {
+    course: { subject: "Анализ данных в Python", starts_at: due(10), due_at: due(130) },
+    job_search: { subject: "Дизайн цифровых продуктов", due_at: due(130) },
+    books: { subject: "Книга по контент-дизайну\nКнига по исследовательским интервью", due_at: due(130) },
+    practice: { subject: "PostgreSQL", due_at: due(130) },
+  };
+  const domains: DomainKey[] = ["languages", "finance", "work", "health"];
+  if (step === "projects") domains.splice(3, 0, "projects");
+  if (step === "skills") domains.splice(3, 0, "skills");
+  return { answers: { step, domains, extra: [], unchecked: [], spheres: {
+    languages: { skipped: false, choices: [choice("languages", "german", { baseline: "1", target: "3", due_at: due(240) })] },
+    finance: { skipped: false, choices: [
+      choice("finance", "big_purchase", { subject: "зимнюю поездку", target: "13500", baseline: "1100", due_at: due(200) }),
+      choice("finance", "debt", { currency: "USD", baseline: "1930", due_at: due(220) }),
+    ] },
+    work: { skipped: false, choices: [choice("work", workOption, work[workOption])] },
+    projects: { skipped: false, choices: [choice("projects", "launch", { subject: "Личный архив путешествий" })] },
+    skills: { skipped: false, choices: [choice("skills", "drawing", { subject: "Иллюстрация акварелью", due_at: due(120) })] },
+    health: { skipped: false, choices: [choice("health", "own", { subject: "Проплыть 2 км без остановки" })] },
   } } };
 }
 
@@ -130,7 +144,7 @@ async function main() {
     // LFS-220: an account that completed the questions, for «Начальная настройка» in Settings (mockups 30, 31).
     stage = "completed setup through the API";
     await apiWrite(fixture.base, fixture.cookies.startMobile, "/api/v1/onboarding/complete",
-      { ...onboardingDraft("summary"), selected: ["languages.german", "finance.emergency_fund", "health.training", "health.own"] });
+      { ...onboardingDraft("summary"), selected: ["languages.german", "finance.big_purchase", "finance.debt", "health.own"] });
     const shots: Shot[] = [
       { name: "home", path: "/", mockup: "04-progress.png" },
       { name: "dashboard", path: "/dashboard", mockup: "04-progress.png" },
@@ -220,18 +234,31 @@ async function main() {
         await page.getByRole("button", { name: "Удалить все примеры", exact: true }).click();
         await page.getByRole("alertdialog", { name: "Удалить все примеры?" }).waitFor();
       } },
-      // LFS-219: the wizard on a fresh account; the draft puts it on the step of each mockup.
-      ...([["onboarding-spheres", "domains", "24-onb-spheres.png"], ["onboarding-question", "finance", "25-onb-question.png"],
-        ["onboarding-own", "health", "26-onb-own-answer.png"], ["onboarding-summary", "summary", "27-onb-summary.png"],
-        ["onboarding-languages", "languages", "29-onb-mobile.png"]] as const).map(([name, step, mockup]): Shot => ({
-        name, path: "/onboarding", mockup, account: "onboarding",
-        prepare: async () => { await apiWrite(fixture!.base, fixture!.cookies.onboardingDesktop, "/api/v1/onboarding", onboardingDraft(step), "PUT"); },
+      // Each draft opens the wizard on the step represented by the comparison mockup.
+      ...([["onboarding-spheres", "domains", "24-onb-spheres.png"],
+        ["onboarding-finance", "finance", "38-onb-finance-v2.png"], ["onboarding-work", "work", "39-onb-work-v2.png"],
+        ["onboarding-work-search", "work", "40-onb-details-v2.png", "job_search"],
+        ["onboarding-work-books", "work", "40-onb-details-v2.png", "books"],
+        ["onboarding-work-practice", "work", "40-onb-details-v2.png", "practice"],
+        ["onboarding-projects", "projects", "40-onb-details-v2.png"], ["onboarding-skills", "skills", "40-onb-details-v2.png"],
+        ["onboarding-own", "health", "40-onb-details-v2.png"], ["onboarding-summary", "summary", "41-onb-summary-v2.png"],
+        ["onboarding-finance-mobile", "finance", "45-mobile-wizards.png"],
+        ["onboarding-languages", "languages", "29-onb-mobile.png"]] as const).map(([name, step, mockup, workOption]): Shot => ({
+        name, path: "/onboarding", mockup, account: "onboarding", viewportOnly: name === "onboarding-finance-mobile",
+        prepare: async () => { await apiWrite(fixture!.base, fixture!.cookies.onboardingDesktop, "/api/v1/onboarding", onboardingDraft(step, workOption), "PUT"); },
       })),
+      { name: "onboarding-finance-details", path: "/onboarding", mockup: "38-onb-finance-v2.png", account: "onboarding", viewportOnly: true,
+        prepare: async () => { await apiWrite(fixture!.base, fixture!.cookies.onboardingDesktop, "/api/v1/onboarding", onboardingDraft("finance"), "PUT"); },
+        open: async (page) => {
+          const debt = page.getByTestId("onboarding-editor-finance-debt");
+          await debt.getByLabel("Сумма долга", { exact: true }).focus();
+          await debt.evaluate((element) => window.scrollTo(0, element.getBoundingClientRect().top + window.scrollY - 100));
+        } },
       // «Изменить» on the summary: the editor of the step in a dialog.
-      { name: "onboarding-summary-edit", path: "/onboarding", mockup: "27-onb-summary.png", account: "onboarding",
+      { name: "onboarding-summary-edit", path: "/onboarding", mockup: "41-onb-summary-v2.png", account: "onboarding",
         prepare: async () => { await apiWrite(fixture!.base, fixture!.cookies.onboardingDesktop, "/api/v1/onboarding", onboardingDraft("summary"), "PUT"); },
         open: async (page) => {
-          await page.getByRole("button", { name: "Изменить цель «Подушка безопасности»", exact: true }).click();
+          await page.getByRole("button", { name: "Изменить цель «Накопить на зимнюю поездку»", exact: true }).click();
           await page.getByRole("dialog", { name: "Изменить цель" }).waitFor();
         } },
     ];
