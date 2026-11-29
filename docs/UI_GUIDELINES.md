@@ -19,6 +19,8 @@
    | квадрат сферы `.dom` с заливкой | `DomainIcon` (`sm` 22 / `md` 30 / `lg` 44 px) |
    | чип `.chip`, `.c-g`…, `.c-x` | `StatusChip` (`tone`: цвет сферы/статуса, `neutral`, `outline`) |
    | переключатель вида `.seg` (ссылки) | `SegmentedTabs` (`size="sm"` — размер макета) |
+   | колонка и карточка доски целей (33, 34, 44) | `GoalBoardColumn`, `GoalBoardCard` на основе `Card`, `ToneDot`, `StatusChip`, `ProgressBar` |
+   | выезжающая панель цели (35, 44) | `ModalDialog` справа с общей `GoalPanel`, на телефоне на весь экран |
    | выбор одного из вариантов в форме (`.seg` в диалоге) | `SegmentedChoice` (нативные radio) |
    | кнопки `.btn` / `.btn.s` | `action-link` / `action-link-secondary` + `action-compact` / `action-sm` |
    | подпись поля `.lbl` | `field-label`; поле — `field-control` |

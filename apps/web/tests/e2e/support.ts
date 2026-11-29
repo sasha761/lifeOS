@@ -1,16 +1,23 @@
 import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { GOALS_VIEW_COOKIE } from "../../lib/goals-view.ts";
 
-export async function login(page: Page, user = "OWNER") {
+export async function login(page: Page, user = "OWNER", { rememberList = true } = {}) {
   // Real DB-backed sessions seeded by Better Auth; repeated sign-in/rate-limit testing is LFS-201.
   const cookie = process.env[`LFS208_E2E_${user}_COOKIE`]!;
   const separator = cookie.indexOf("=");
   await page.context().addCookies([{ name: cookie.slice(0, separator), value: cookie.slice(separator + 1), url: process.env.LFS208_E2E_BASE_URL! }]);
+  if (rememberList) await rememberGoalsList(page);
   await page.goto("/dashboard");
   await expect(page).toHaveURL(/\/dashboard$/);
 }
+async function rememberGoalsList(page: Page) {
+  const { hostname } = new URL(process.env.LFS208_E2E_BASE_URL!);
+  await page.context().addCookies([{ name: GOALS_VIEW_COOKIE, value: "list", domain: hostname, path: "/goals" }]);
+}
 /** Signs the fixture owner in through the real form (LFS-209); this creates a separate session from the seeded cookie. */
 export async function signInWithForm(page: Page) {
+  await rememberGoalsList(page);
   await page.getByLabel("Email", { exact: true }).fill(process.env.LFS209_E2E_OWNER_EMAIL!);
   await page.getByLabel("Пароль", { exact: true }).fill(process.env.LFS209_E2E_OWNER_PASSWORD!);
   await page.getByRole("button", { name: "Войти", exact: true }).click();

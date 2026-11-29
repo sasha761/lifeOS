@@ -6,7 +6,7 @@ import { requirePageSession } from "@/server/auth";
 
 export const metadata: Metadata = { title: "Цель и измерения" };
 
-// Mockup 09: the goal panel beside the list (layout) from 1024px, the whole screen on narrow ones.
+// The browser layout chooses the matching list panel or board drawer.
 export default async function GoalPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   await requirePageSession(`/goals/${id}`);

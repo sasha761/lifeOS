@@ -12,9 +12,9 @@
 | | |
 |---|---|
 | Этап | 2 — LifeOS Core. Основная очередь закрыта; по замечаниям владельца после проверки страниц добавлены доработки LFS-222–229 ([STAGE-02-FEEDBACK](STAGE-02-FEEDBACK.md)) |
-| Следующая задача по очереди | **LFS-229** — доска целей, переключатель вида и перетаскивание. Подписи взносов реализованы в ветке `lfs-226-contribution-measurements` |
+| Следующая задача по очереди | **LFS-227** — каталог онбординга v2. Доска целей и переключатель вида реализованы в LFS-229 |
 | Вне очереди | LFS-214, LFS-215: риски LFS-213, Stage 3 не блокируют, место назначает владелец |
-| Миграции | Последняя в репозитории — `0011_goal_measurement_mode` (LFS-226: режим взносов). Подтверждённая версия основной базы владельца — `0010` (отчёт LFS-225). Перед запуском LFS-226 на основной базе требуется `pnpm db:migrate` |
+| Миграции | Последняя в репозитории и на локальной основной базе — `0011_goal_measurement_mode` (LFS-226). Применение на основной базе подтверждено 2026-11-29. У LFS-229 миграций нет |
 | Приёмка | Stage 1 — [STAGE-01-ACCEPTANCE](STAGE-01-ACCEPTANCE.md); Stage 2 — [STAGE-02-ACCEPTANCE](STAGE-02-ACCEPTANCE.md). Hosted CI проходил на PR #2 (LFS-212), #3 (LFS-209), #4 (LFS-213) |
 | Stage 3 | Начинается после LFS-228 и решения владельца по чек-листу приёмки Stage 2 |
 
@@ -67,8 +67,8 @@
 | 10j | [LFS-224](LFS-224.md) | Goals list: row, whole-card click, hover, delete | ✅ 2026-11-23 |
 | 10k | [LFS-225](LFS-225.md) | Goal statuses, goals without measurements, start date | ✅ 2026-11-23 |
 | 10l | [LFS-226](LFS-226.md) | Contribution measurements, dialog per goal kind | ✅ 2026-11-25 |
-| 10m | [LFS-229](LFS-229.md) | Goals board, view switch, drag and drop | ▶ |
-| 10n | [LFS-227](LFS-227.md) | Onboarding catalog v2 | |
+| 10m | [LFS-229](LFS-229.md) | Goals board, view switch, drag and drop | ✅ 2026-11-29 |
+| 10n | [LFS-227](LFS-227.md) | Onboarding catalog v2 | ▶ |
 | 10o | [LFS-228](LFS-228.md) | New goal as a question wizard | |
 
 Описание первого входа и макеты для LFS-218–220 — [ONBOARDING](../reference/ui/ONBOARDING.md).

@@ -9,7 +9,10 @@ const FOCUSABLE = "button:not(:disabled), input:not(:disabled), select:not(:disa
 /** Keeps Tab inside an open dialog or card: from the last visible control to the first and back. */
 function trapTab(event: React.KeyboardEvent<HTMLElement>) {
   if (event.key !== "Tab" || event.ctrlKey || event.altKey || event.metaKey) return
-  const controls = [...event.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((control) => control.getClientRects().length > 0)
+  const owner = event.currentTarget.closest("dialog")
+  if (event.target instanceof HTMLElement && event.target.closest("dialog") !== owner) return
+  const controls = [...event.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)]
+    .filter((control) => control.closest("dialog") === owner && control.getClientRects().length > 0)
   const first = controls[0]
   const last = controls.at(-1)
   if (!first || !last) { event.preventDefault(); return }
@@ -35,7 +38,7 @@ function ModalDialog({ labelledBy, describedBy, role = "dialog", busy = false, o
     return () => { element?.close(); if (previous instanceof HTMLElement && previous.isConnected) previous.focus() }
   }, [])
   return <dialog ref={dialog} role={role} aria-modal="true" aria-labelledby={labelledBy} aria-describedby={describedBy} {...rest}
-    onCancel={(event) => { event.preventDefault(); if (!busy) onClose() }} onKeyDown={trapTab}
+    onCancel={(event) => { if (event.target === event.currentTarget) { event.preventDefault(); if (!busy) onClose() } }} onKeyDown={trapTab}
     className={cn("overflow-y-auto border bg-card text-foreground shadow-dialog backdrop:bg-background/75", className)}>{children}</dialog>
 }
 
