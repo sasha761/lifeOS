@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { FormEvent, Ref } from "react";
 import { Check } from "lucide-react";
 import { cn } from "cn";
-import { createNumericGoalInputSchema, DOMAIN_KEYS } from "@lifeos/contracts";
+import { createNumericGoalInputSchema, DOMAIN_KEYS, ONBOARDING_EXTRA_GOALS_MAX } from "@lifeos/contracts";
 import type { CreateNumericGoalInput, DomainKey, OnboardingAnswers, OnboardingChoice, UserPreferences } from "@lifeos/contracts";
 import { buildOnboardingGoals } from "@lifeos/domain/onboarding";
 import type { OnboardingProposal } from "@lifeos/domain/onboarding";
@@ -30,66 +30,69 @@ function listOf(names: string[]): string {
 }
 
 /**
- * Summary (mockup 27): every proposed goal with a tick and «Изменить», skipped spheres with «Ответить сейчас» and
+ * Summary (mockup 41): every proposed goal with a tick and «Изменить», skipped spheres with «Ответить сейчас» and
  * «+ Добавить цель в другой сфере». Nothing is created before «Создать N целей».
  */
-export function SummaryStep({ answers, proposals, labels, preferences, failedKey, onToggle, onEdit, onRemoveExtra, onAnswerNow, onAddExtra, headingRef, headingId }: {
+export function SummaryStep({ answers, proposals, labels, preferences, selected, failedKey, onToggle, onEdit, onRemoveExtra, onAnswerNow, onAddExtra, headingRef, headingId }: {
   answers: OnboardingAnswers; proposals: OnboardingProposal[]; labels: SphereLabels; preferences: UserPreferences; failedKey: string | null;
+  selected: number;
   onToggle(key: string, checked: boolean): void; onEdit(proposal: OnboardingProposal): void; onRemoveExtra(index: number): void;
   onAnswerNow(domainKey: DomainKey): void; onAddExtra(): void; headingRef: Ref<HTMLHeadingElement>; headingId: string;
 }) {
   const valid = proposals.filter((proposal) => proposal.input !== null).length;
   const skipped = answers.domains.filter((key) => !proposals.some((proposal) => proposal.domainKey === key && proposal.source !== "extra"));
   const others = DOMAIN_KEYS.filter((key) => !answers.domains.includes(key));
-  return <div className="grid min-w-0 gap-3.5 md:gap-[22px]">
-    <div className="grid gap-1.5">
+  return <div className="grid min-w-0 items-start gap-3.5 md:gap-y-[22px] lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-x-7">
+    <div className="grid gap-1.5 lg:col-span-full">
       <h1 ref={headingRef} id={headingId} tabIndex={-1} className={headingClass}><span className="md:hidden">Проверьте цели</span><span className="hidden md:inline">Проверьте цели перед созданием</span></h1>
       <p className="text-sm leading-5 text-muted-foreground">
         {valid === 0 ? "По ответам целей пока нет. Ответьте на пропущенные вопросы или добавьте цель в другой сфере."
           : <>
             <span className="md:hidden">Получилось {valid} {plural(valid, GOAL_FORMS)}. Снимите галочку с лишних.</span>
-            <span className="hidden md:inline">По вашим ответам получилось <strong className="font-semibold text-foreground">{valid} {plural(valid, GOAL_FORMS)}</strong>. Снимите галочку, если цель не нужна, или поправьте цифры.</span>
+            <span className="hidden md:inline">По вашим ответам получилось <strong className="font-semibold text-foreground">{valid} {plural(valid, GOAL_FORMS)}</strong>. Снимите галочку, если цель не нужна, или поправьте ответ.</span>
           </>}
       </p>
     </div>
-    <ul className="grid gap-2.5" aria-label="Предложенные цели">
-      {proposals.map((proposal) => {
-        const checked = proposal.input !== null && !answers.unchecked.includes(proposal.key);
-        const failed = failedKey === proposal.key;
-        const extra = proposal.source === "extra";
-        return <li key={proposal.key} className={cn("flex min-w-0 items-center gap-3 rounded-2xl border bg-card px-3.5 py-3 sm:gap-3.5 sm:px-[18px] sm:py-3.5", failed && "border-destructive")}
-          data-testid={`onboarding-summary-${proposal.key}`}>
-          <span className="relative inline-flex">
-            <input type="checkbox" checked={checked} disabled={proposal.input === null} onChange={(event) => onToggle(proposal.key, event.target.checked)}
-              aria-label={`Создать цель «${proposal.draft.title}»`} className={checkboxClass} />
-            <TickMark />
-          </span>
-          <DomainIcon domain={proposal.domainKey} className="max-sm:size-[22px] max-sm:rounded-[7px]" />
-          <div className="grid min-w-0 flex-1 gap-1">
-            <p className="text-sm leading-5 font-bold wrap-anywhere">{proposal.draft.title || "Без названия"}</p>
-            <p className="text-xs leading-[18px] text-muted-foreground tabular-nums wrap-anywhere">
-              <span className="sm:hidden">{proposalLine(proposal, preferences, { direction: false })}</span><span className="max-sm:hidden">{proposalLine(proposal, preferences)}</span></p>
-            {proposal.issues.length > 0 && <p className="text-xs leading-5 text-destructive">{issueMessage(proposal.issues[0]!, proposal)}</p>}
-            {failed && <p role="alert" className="text-xs leading-5 text-destructive">Сервер не принял эту цель. Поправьте цифры и создайте цели снова — пока ничего не создано.</p>}
-          </div>
-          <span className="hidden sm:inline-flex">{proposal.source === "answer" ? <StatusChip tone="outline">из ответа</StatusChip> : <StatusChip tone="primary">свой вариант</StatusChip>}</span>
-          {extra
-            ? <button type="button" className={ghostButton} onClick={() => onRemoveExtra(Number(proposal.key.split(".")[1]))} aria-label={`Убрать цель «${proposal.draft.title}»`}>Убрать</button>
-            : <button type="button" className={ghostButton} onClick={() => onEdit(proposal)} aria-label={`Изменить цель «${proposal.draft.title}»`}>Изменить</button>}
-        </li>;
-      })}
-      {skipped.map((key) => <li key={key} className="flex min-w-0 items-center gap-3 rounded-2xl border bg-card/60 px-3.5 py-3 sm:gap-3.5 sm:px-[18px] sm:py-3.5" data-testid={`onboarding-skipped-${key}`}>
-        <TickBox on={false} />
-        <DomainIcon domain={key} className="opacity-60 max-sm:size-[22px] max-sm:rounded-[7px]" />
-        <div className="grid min-w-0 flex-1 gap-1"><p className="text-sm leading-5 font-bold text-muted-foreground">{labels[key]}</p>
-          <p className="text-xs leading-[18px] text-muted-foreground">Вопрос пропущен. Цель можно добавить позже на странице сферы.</p></div>
-        <button type="button" className={ghostButton} onClick={() => onAnswerNow(key)} aria-label={`Ответить сейчас: ${labels[key]}`}>Ответить сейчас</button>
-      </li>)}
-    </ul>
-    {others.length > 0 && <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[14px] border-[1.5px] border-dashed border-border-strong px-[18px] py-3">
-      <p className="text-xs leading-5 text-muted-foreground">{listOf(others.map((key) => labels[key]))} вы не выбрали.</p>
-      {answers.extra.length < 6 && <button type="button" onClick={onAddExtra} className="ml-auto rounded-md text-xs leading-5 font-medium text-primary hover:underline">+ Добавить цель в другой сфере</button>}
-    </div>}
+    <div className="grid min-w-0 gap-2.5">
+      <ul className="grid gap-2.5" aria-label="Предложенные цели">
+        {proposals.map((proposal) => {
+          const checked = proposal.input !== null && !answers.unchecked.includes(proposal.key);
+          const failed = failedKey === proposal.key;
+          const extra = proposal.source === "extra";
+          return <li key={proposal.key} className={cn("flex min-w-0 items-center gap-3 rounded-2xl border bg-card px-3.5 py-3 sm:gap-3.5 sm:px-[18px] sm:py-3.5", failed && "border-destructive")}
+            data-testid={`onboarding-summary-${proposal.key}`}>
+            <span className="relative inline-flex">
+              <input type="checkbox" checked={checked} disabled={proposal.input === null} onChange={(event) => onToggle(proposal.key, event.target.checked)}
+                aria-label={`Создать цель «${proposal.draft.title}»`} className={checkboxClass} />
+              <TickMark />
+            </span>
+            <DomainIcon domain={proposal.domainKey} className="max-sm:size-[22px] max-sm:rounded-[7px]" />
+            <div className="grid min-w-0 flex-1 gap-1">
+              <p className="text-sm leading-5 font-bold wrap-anywhere">{proposal.draft.title || "Без названия"}</p>
+              <p className="text-xs leading-[18px] text-muted-foreground tabular-nums wrap-anywhere">{proposalLine(proposal, preferences)}</p>
+              {proposal.issues.length > 0 && <p className="text-xs leading-5 text-destructive">{issueMessage(proposal.issues[0]!, proposal)}</p>}
+              {failed && <p role="alert" className="text-xs leading-5 text-destructive">Сервер не принял эту цель. Поправьте ответ и повторите создание.</p>}
+            </div>
+            <span className="hidden sm:inline-flex">{proposal.source === "answer" ? <StatusChip tone="outline">из ответа</StatusChip> : <StatusChip tone="primary">свой вариант</StatusChip>}</span>
+            {extra
+              ? <button type="button" className={ghostButton} onClick={() => onRemoveExtra(Number(proposal.key.split(".")[1]))} aria-label={`Убрать цель «${proposal.draft.title}»`}>Убрать</button>
+              : <button type="button" className={ghostButton} onClick={() => onEdit(proposal)} aria-label={`Изменить цель «${proposal.draft.title}»`}>Изменить</button>}
+          </li>;
+        })}
+        {skipped.map((key) => <li key={key} className="flex min-w-0 items-center gap-3 rounded-2xl border bg-card/60 px-3.5 py-3 sm:gap-3.5 sm:px-[18px] sm:py-3.5" data-testid={`onboarding-skipped-${key}`}>
+          <TickBox on={false} />
+          <DomainIcon domain={key} className="opacity-60 max-sm:size-[22px] max-sm:rounded-[7px]" />
+          <div className="grid min-w-0 flex-1 gap-1"><p className="text-sm leading-5 font-bold text-muted-foreground">{labels[key]}</p>
+            <p className="text-xs leading-[18px] text-muted-foreground">Вопрос пропущен. Цель можно добавить позже на странице сферы.</p></div>
+          <button type="button" className={ghostButton} onClick={() => onAnswerNow(key)} aria-label={`Ответить сейчас: ${labels[key]}`}>Ответить сейчас</button>
+        </li>)}
+      </ul>
+      {others.length > 0 && <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[14px] border-[1.5px] border-dashed border-border-strong px-[18px] py-3">
+        <p className="text-xs leading-5 text-muted-foreground">{listOf(others.map((key) => labels[key]))} вы не выбрали.</p>
+        {answers.extra.length < ONBOARDING_EXTRA_GOALS_MAX && <button type="button" onClick={onAddExtra} className="ml-auto rounded-md text-xs leading-5 font-medium text-primary hover:underline">+ Добавить цель в другой сфере</button>}
+      </div>}
+    </div>
+    <SummaryAside answers={answers} selected={selected} />
   </div>;
 }
 function TickMark() {
@@ -97,14 +100,13 @@ function TickMark() {
 }
 
 /**
- * Right panel of the summary (mockup 27 without its «Ритм» card, removed by LFS-222): what happens after «Создать». The
- * card's «Главная» line moved into the second step.
+ * Right panel of the summary (mockup 41): what happens after «Создать».
  */
-export function SummaryAside({ answers, selected }: { answers: OnboardingAnswers; selected: number }) {
+function SummaryAside({ answers, selected }: { answers: OnboardingAnswers; selected: number }) {
   const steps = [
     selected > 0 ? `Создадим ${selected} ${plural(selected, GOAL_FORMS)}. Каждая попадёт в журнал действий как обычная.` : "Отметьте цели, которые нужно создать.",
     answers.domains.length > 0 ? "Откроется Кабинет, выбранные сферы будут первыми." : "Откроется Кабинет с вашими сферами.",
-    "Первое измерение добавите, когда будете готовы. Прогресс считается только по вашим данным.",
+    "Платёж, пополнение или новое значение внесёте, когда будете готовы. Цели без измерений отметите достигнутыми сами.",
   ];
   return <aside aria-label="Что будет дальше" className="grid min-w-0 content-start gap-3.5">
     <div className="grid gap-2.5 rounded-2xl border bg-card px-5 py-[18px]">
@@ -113,6 +115,9 @@ export function SummaryAside({ answers, selected }: { answers: OnboardingAnswers
         {steps.map((text, index) => <li key={index} className="flex items-start gap-2.5"><StatusChip tone="outline" className="tabular-nums">{index + 1}</StatusChip><span>{text}</span></li>)}
       </ol>
     </div>
+    <p className="rounded-xl border bg-surface-2 px-3 py-2.5 text-xs leading-5 text-muted-foreground">
+      Пройти настройку заново или заполнить аккаунт примером можно в разделе «Начальная настройка» в Настройках.
+    </p>
   </aside>;
 }
 

@@ -44,16 +44,16 @@ function request(method: string, path: string, { cookie, key = randomUUID(), bod
   return new Request(`${TEST_ORIGIN}/api/v1${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
 }
 const choice = (option: string, values: Record<string, unknown> = {}) =>
-  ({ option, subject: "", direction: "increase", unit: "custom", unit_label: "", baseline: "", target: "", due_at: null, ...values });
+  ({ option, subject: "", currency: "NOK", baseline: "", target: "", starts_at: null, due_at: null, ...values });
 /** Four spheres, one skipped, a template, a language, Health with «Свой вариант» and an unticked goal (test values). */
 const answers = (step = "summary") => ({
   step, domains: ["languages", "finance", "skills", "health"], extra: [], unchecked: ["health.sleep"],
   spheres: {
     languages: { skipped: false, choices: [choice("norwegian", { baseline: "2", target: "3", due_at: "2027-05-31T21:59:59.999Z" })] },
-    finance: { skipped: false, choices: [choice("emergency_fund", { unit: "USD", target: "4 500", baseline: "700" })] },
+    finance: { skipped: false, choices: [choice("emergency_fund", { currency: "USD", target: "4 500", baseline: "700" })] },
     skills: { skipped: true, choices: [choice("chess", { baseline: "900", target: "1200" })] },
     health: { skipped: false, choices: [choice("training", { baseline: "1", target: "3" }), choice("sleep", { baseline: "6", target: "8" }),
-      choice("own", { subject: "Проплыть 2 км", unit_label: "метров", baseline: "500", target: "2000" })] },
+      choice("own", { subject: "Проплыть 2 км" })] },
   },
 });
 const SELECTED = ["languages.norwegian", "finance.emergency_fund", "health.training", "health.own"];
@@ -78,8 +78,9 @@ async function failure(response: Response, status: number, code: string) {
   return body.errors[0]!;
 }
 const rows = <T extends Record<string, unknown>>(sql: string, values: unknown[]) => databaseOperation(async () => (await harness.database.pool.query<T>(sql, values)).rows);
-const goalsOf = (who: TestUser) => rows<{ id: string; domain_key: string; title: string; origin: string; unit: string; unit_label: string | null; baseline: string; target: string; due_at: Date | null }>(
-  "SELECT id, domain_key, title, origin, unit, unit_label, baseline::text, target::text, due_at FROM goals WHERE user_id = $1 ORDER BY created_at, id", [who.userId]);
+const goalsOf = (who: TestUser) => rows<{ id: string; domain_key: string; title: string; description: string | null; origin: string; kind: string; measurement_mode: string;
+  unit: string | null; unit_label: string | null; baseline: string | null; target: string | null; starts_at: Date | null; due_at: Date | null }>(
+  "SELECT id, domain_key, title, description, origin, kind, measurement_mode, unit, unit_label, baseline::text, target::text, starts_at, due_at FROM goals WHERE user_id = $1 ORDER BY created_at, id", [who.userId]);
 const eventsOf = (who: TestUser) => rows<{ event_type: string; source: string; idempotency_key: string | null; goal_id: string }>(
   "SELECT event_type, source, idempotency_key, goal_id FROM activity_events WHERE user_id = $1 ORDER BY occurred_at, id", [who.userId]);
 const profileOf = (who: TestUser) => rows<{ focus_domains: string[] | null; timezone: string }>(
@@ -91,7 +92,7 @@ describe("onboarding draft (LFS-219)", () => {
   it("is saved and read back only by its owner; a new account has not started", async () => {
     expect(await stateOf(await state(user("owner")))).toMatchObject({ status: "not_started", choice: null, answers: null, completed_at: null });
     const saved = await stateOf(await draft(user("owner"), { answers: answers("health") }));
-    expect(saved).toMatchObject({ status: "in_progress", choice: "wizard", catalog_version: 1, completed_at: null });
+    expect(saved).toMatchObject({ status: "in_progress", choice: "wizard", catalog_version: 2, completed_at: null });
     expect(saved.answers).toMatchObject({ step: "health", domains: ["languages", "finance", "skills", "health"] });
     expect((await stateOf(await state(user("owner")))).answers?.spheres.finance?.choices[0]?.target).toBe("4 500");
     // The other account sees only its own (empty) state; the draft is not shared or addressable.
@@ -104,13 +105,14 @@ describe("«Создать N целей» (LFS-219)", () => {
   it("creates exactly the ticked goals without measurements, with web audit facts, the profile and the completed state", async () => {
     const owner = user("owner");
     const key = randomUUID();
-    expect(await completed(await complete(owner, { answers: answers(), selected: SELECTED }, key))).toEqual({ catalog_version: 1, created_goals: 4 });
+    expect(await completed(await complete(owner, { answers: answers(), selected: SELECTED }, key))).toEqual({ catalog_version: 2, created_goals: 4 });
     const goals = await goalsOf(owner);
     expect(goals.map((goal) => [goal.domain_key, goal.title, goal.origin])).toEqual([
       ["languages", "Норвежский до B1", "onboarding"], ["finance", "Подушка безопасности", "onboarding"],
       ["health", "Тренировки 3 раза в неделю", "onboarding"], ["health", "Проплыть 2 км", "onboarding"]]);
-    expect(goals[1]).toMatchObject({ unit: "USD", baseline: "700", target: "4500", due_at: null });
-    expect(goals[0]).toMatchObject({ unit: "custom", unit_label: "уровень (A1=1 … C2=6)", baseline: "2", target: "3" });
+    expect(goals[1]).toMatchObject({ kind: "numeric", measurement_mode: "contributions", unit: "USD", baseline: "700", target: "4500", due_at: null });
+    expect(goals[0]).toMatchObject({ kind: "numeric", measurement_mode: "current_value", unit: "custom", unit_label: "уровень (A1=1 … C2=6)", baseline: "2", target: "3" });
+    expect(goals[3]).toMatchObject({ kind: "unmeasured", unit: null, baseline: null, target: null, due_at: null });
     expect(goals[0]!.due_at?.toISOString()).toBe("2027-05-31T21:59:59.999Z");
     expect(await rows("SELECT id FROM goal_measurements WHERE user_id = $1", [owner.userId])).toEqual([]);
     const events = await eventsOf(owner);
@@ -119,12 +121,12 @@ describe("«Создать N целей» (LFS-219)", () => {
     // Only «сферы в фокусе»: the setup leaves the zone of the profile as it was (LFS-222).
     expect(await profileOf(owner)).toEqual({ focus_domains: ["languages", "finance", "skills", "health"], timezone: "UTC" });
     const [row] = await stateRow(owner);
-    expect(row).toMatchObject({ status: "completed", choice: "wizard", catalog_version: 1 });
+    expect(row).toMatchObject({ status: "completed", choice: "wizard", catalog_version: 2 });
     expect(row!.completed_at).toBeInstanceOf(Date);
     const after = await stateOf(await state(owner));
     expect(after.answers).toMatchObject({ step: "domains", extra: [], unchecked: [] });
     expect(await rows("SELECT goals FROM onboarding_receipts WHERE user_id = $1", [owner.userId])).toEqual([{ goals: 4 }]);
-    // Dashboard: «Недостаточно данных» for every new goal, the chosen spheres as focus, DTO order unchanged.
+    // No measurements in the dashboard and the chosen spheres are in focus.
     const dashboard = await createDashboardReader(createDashboardReadRepository(harness.database.db)).get(owner.actor);
     expect(dashboard.focus_domains).toEqual(["languages", "finance", "skills", "health"]);
     expect(dashboard.domains.map((domain) => domain.key)).toEqual(["languages", "finance", "work", "projects", "skills", "health"]);
@@ -134,22 +136,34 @@ describe("«Создать N целей» (LFS-219)", () => {
     expect(await profileOf(user("other"))).toEqual({ focus_domains: null, timezone: "UTC" });
   });
 
-  it("replays a retry with the same key without creating goals again; the same key with other data is a conflict", async () => {
+  it("creates multiple finance goals and an unmeasured course, and replays parallel requests with the same key", async () => {
     const who = user("replay");
     const key = randomUUID();
-    const body = { answers: answers(), selected: SELECTED };
+    const starts_at = "2027-01-15T00:00:00.000Z";
+    const due_at = "2027-02-28T23:59:59.999Z";
+    const body = { answers: { ...answers(), domains: ["finance", "work"], spheres: {
+      finance: { skipped: false, choices: [choice("emergency_fund", { target: "5000", baseline: "0" }),
+        choice("debt", { currency: "USD", baseline: "1234.50", target: "99" }), choice("spend_less", { baseline: "1500", target: "1200" })] },
+      work: { skipped: false, choices: [choice("course", { subject: "Основы SQL", starts_at, due_at })] },
+    } }, selected: ["finance.emergency_fund", "finance.debt", "finance.spend_less", "work.course"] };
     const parallel = await Promise.all([complete(who, body, key), complete(who, body, key)]);
     expect(parallel.map((response) => response.status)).toEqual([200, 200]);
-    expect(await completed(await complete(who, body, key))).toEqual({ catalog_version: 1, created_goals: 4 });
-    expect(await goalsOf(who)).toHaveLength(4);
-    await failure(await complete(who, { answers: answers(), selected: SELECTED.slice(0, 2) }, key), 409, "CONFLICT");
+    expect(await completed(await complete(who, body, key))).toEqual({ catalog_version: 2, created_goals: 4 });
+    expect(await goalsOf(who)).toEqual([
+      expect.objectContaining({ kind: "numeric", measurement_mode: "contributions", unit: "NOK", baseline: "0", target: "5000" }),
+      expect.objectContaining({ kind: "numeric", measurement_mode: "contributions", unit: "USD", baseline: "1234.5", target: "0" }),
+      expect.objectContaining({ kind: "numeric", measurement_mode: "current_value", unit: "NOK", baseline: "1500", target: "1200" }),
+      expect.objectContaining({ kind: "unmeasured", unit: null, title: "Пройти курс: Основы SQL", description: "Основы SQL",
+        starts_at: new Date(starts_at), due_at: new Date(due_at) }),
+    ]);
+    await failure(await complete(who, { ...body, selected: body.selected.slice(0, 2) }, key), 409, "CONFLICT");
     expect(await goalsOf(who)).toHaveLength(4);
   });
 
   it("names the goal that does not pass and creates none of them", async () => {
     const who = user("invalid");
     const broken = answers();
-    broken.spheres.health.choices[2] = choice("own", { subject: "Проплыть 2 км", unit_label: "метров", baseline: "2000", target: "2000" });
+    broken.spheres.health.choices[2] = choice("own", { subject: " " });
     expect((await failure(await complete(who, { answers: broken, selected: SELECTED }), 400, "VALIDATION_ERROR")).field).toBe("health.own");
     expect((await failure(await complete(who, { answers: answers(), selected: ["skills.chess"] }), 400, "VALIDATION_ERROR")).field).toBe("skills.chess");
     // The rhythm and the zone are no longer part of the answers (LFS-222).
@@ -197,21 +211,20 @@ describe("«Создать N целей» (LFS-219)", () => {
     expect(await profileOf(who)).toEqual({ focus_domains: ["languages", "finance", "skills", "health"], timezone: "Europe/Oslo" });
   });
 
-  it("opens a draft saved with the rhythm step on the summary, without the rhythm and the zone (LFS-222)", async () => {
+  it("ignores a catalog v1 draft until the person saves a catalog v2 draft", async () => {
     const who = user("legacy");
-    // Stored by the code of LFS-219–221: the draft was left on the rhythm step with a zone confirmed there.
-    const stored = { ...answers("rhythm"), rhythm: "weekly", timezone: "Asia/Tokyo" };
+    const stored = { step: "finance", domains: ["finance"], spheres: { finance: { skipped: false,
+      choices: [{ option: "debt", subject: "", unit: "USD", unit_label: "", direction: "decrease", baseline: "1800", target: "0", due_at: null }] } },
+    extra: [], unchecked: [] };
     await rows(`INSERT INTO onboarding_state (user_id, status, choice, answers, catalog_version) VALUES ($1, 'in_progress', 'wizard', $2::jsonb, 1)`,
       [who.userId, JSON.stringify(stored)]);
     const opened = await stateOf(await state(who));
-    expect(opened).toMatchObject({ status: "in_progress", choice: "wizard" });
-    expect(opened.answers).toMatchObject({ step: "summary", domains: ["languages", "finance", "skills", "health"], unchecked: ["health.sleep"] });
-    expect(opened.answers).not.toHaveProperty("rhythm");
-    expect(opened.answers).not.toHaveProperty("timezone");
-    // The draft as read is a valid draft again, and the setup completes without touching the zone of the profile.
-    expect((await stateOf(await draft(who, { answers: opened.answers }))).answers?.step).toBe("summary");
-    expect(await completed(await complete(who, { answers: opened.answers, selected: SELECTED }))).toMatchObject({ created_goals: 4 });
-    expect(await profileOf(who)).toEqual({ focus_domains: ["languages", "finance", "skills", "health"], timezone: "UTC" });
+    expect(opened).toMatchObject({ status: "in_progress", choice: "wizard", catalog_version: 2, answers: null });
+    expect((await stateOf(await patch(who, WIZARD))).answers).toBeNull();
+    expect(await stateRow(who)).toEqual([expect.objectContaining({ catalog_version: 1 })]);
+    await stateOf(await draft(who, { answers: answers("health") }));
+    expect((await stateOf(await state(who))).answers?.step).toBe("health");
+    expect(await stateRow(who)).toEqual([expect.objectContaining({ catalog_version: 2 })]);
   });
 
   it("keeps one key namespace with the goal and example commands", async () => {

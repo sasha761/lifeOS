@@ -3,10 +3,10 @@
 import type { ReactNode } from "react";
 import { Check } from "lucide-react";
 import { cn } from "cn";
-import { LANGUAGE_LEVELS } from "@lifeos/contracts";
+import { LANGUAGE_LEVELS, ONBOARDING_DRAFT_NUMBER_MAX_LENGTH } from "@lifeos/contracts";
 import type { DomainKey } from "@lifeos/contracts";
 import { domainPresentation } from "../../lib/domain-presentation.ts";
-import { endOfLocalDay } from "../../lib/goal-time.ts";
+import { endOfLocalDay, startOfLocalDay } from "../../lib/goal-time.ts";
 import { deadlineDate } from "../../lib/onboarding-presentation.ts";
 import type { Tone } from "../../lib/tones.ts";
 import { DomainIcon } from "../ui/domain-icon.tsx";
@@ -50,23 +50,25 @@ const checkboxClass = "peer size-[18px] shrink-0 cursor-pointer appearance-none 
  * One answer option (`.opt`): a radio for one choice, a checkbox for several. `dashed` marks «✎ Свой вариант».
  * `trailing` puts the control on the right (sphere cards of step 1).
  */
-export function OptionCard({ type, name, value, checked, disabled, onChange, label, description, icon, dashed, trailing, compact, className }: {
+export function OptionCard({ type, name, value, checked, disabled, onChange, label, description, icon, dashed, trailing, compact, compactOnMobile, className }: {
   type: "radio" | "checkbox"; name: string; value: string; checked: boolean; disabled?: boolean; onChange(checked: boolean): void;
-  label: ReactNode; description?: string | null; icon?: ReactNode; dashed?: boolean; trailing?: boolean; compact?: boolean; className?: string;
+  label: ReactNode; description?: string | null; icon?: ReactNode; dashed?: boolean; trailing?: boolean; compact?: boolean; compactOnMobile?: boolean; className?: string;
 }) {
   // A language chip (mockup 29) shows no circle: the radio covers the chip, the border shows the choice.
   const control = type === "radio"
     ? <input type="radio" name={name} value={value} checked={checked} disabled={disabled} onChange={() => onChange(true)}
       className={compact ? "absolute inset-0 size-full cursor-pointer appearance-none rounded-[14px] opacity-0" : radioClass} />
-    : <span className="relative inline-flex">
-      <input type="checkbox" name={name} value={value} checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} className={checkboxClass} />
-      <Check aria-hidden="true" strokeWidth={3} className="pointer-events-none absolute inset-0 m-auto hidden size-3 text-primary-foreground peer-checked:block" />
+    : <span className={cn("relative inline-flex", compactOnMobile && "max-sm:absolute max-sm:inset-0")}>
+      <input type="checkbox" name={name} value={value} checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)}
+        className={cn(checkboxClass, compactOnMobile && "max-sm:absolute max-sm:inset-0 max-sm:size-full max-sm:opacity-0")} />
+      <Check aria-hidden="true" strokeWidth={3} className={cn("pointer-events-none absolute inset-0 m-auto hidden size-3 text-primary-foreground",
+        compactOnMobile ? "sm:peer-checked:block" : "peer-checked:block")} />
     </span>;
   return <label className={cn(optionClass, compact ? "items-center px-3 py-2 text-[13px]" : description || trailing ? "items-start px-4 py-[13px]" : "items-center px-4 py-[13px]",
-    dashed && "border-dashed", className)}>
-    {!trailing && (compact && type === "radio" ? control : <span className={cn("flex", description && !compact && "pt-px")}>{control}</span>)}
+    dashed && "border-dashed", compactOnMobile && "max-sm:min-h-10 max-sm:items-center max-sm:gap-0 max-sm:px-3 max-sm:py-2 max-sm:text-[13px] max-sm:pointer-coarse:min-h-11", className)}>
+    {!trailing && (compact && type === "radio" ? control : <span className={cn("flex", description && !compact && "pt-px", compactOnMobile && "max-sm:contents")}>{control}</span>)}
     {icon}
-    <span className="grid min-w-0 flex-1 gap-1"><span>{label}</span>{description && <span className="text-xs leading-[18px] font-normal text-muted-foreground">{description}</span>}</span>
+    <span className="grid min-w-0 flex-1 gap-1"><span>{label}</span>{description && <span className={cn("text-xs leading-[18px] font-normal text-muted-foreground", compactOnMobile && "max-sm:hidden")}>{description}</span>}</span>
     {trailing && <span className="flex pt-px">{control}</span>}
   </label>;
 }
@@ -77,7 +79,7 @@ export const fieldId = (...parts: string[]) => `onb-${parts.join("-")}`;
 export function NumberField({ id, label, value, onChange, error, placeholder, className }: { id: string; label: ReactNode; value: string; onChange(value: string): void; error?: string; placeholder?: string; className?: string }) {
   return <div className={cn("grid min-w-0 content-start gap-1.5", className)}>
     <label htmlFor={id} className="field-label">{label}</label>
-    <input id={id} type="text" inputMode="decimal" autoComplete="off" value={value} placeholder={placeholder} onChange={(event) => onChange(event.target.value)}
+    <input id={id} type="text" inputMode="decimal" autoComplete="off" maxLength={ONBOARDING_DRAFT_NUMBER_MAX_LENGTH} value={value} placeholder={placeholder} onChange={(event) => onChange(event.target.value)}
       aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : undefined} className="field-control tabular-nums" />
     {error && <p id={`${id}-error`} className="text-sm leading-5 text-destructive">{error}</p>}
   </div>;
@@ -91,16 +93,16 @@ export function TextField({ id, label, value, onChange, error, placeholder, maxL
     {error && <p id={`${id}-error`} className="text-sm leading-5 text-destructive">{error}</p>}
   </div>;
 }
-/** «Срок · необязательно»: a date in the zone the wizard uses; the goal ends with that day there (as «Новая цель»). */
-export function DeadlineField({ id, label = "Срок", value, timeZone, onChange, error, className }: { id: string; label?: string; value: string | null; timeZone: string; onChange(value: string | null): void; error?: string; className?: string }) {
-  return <div className={cn("grid min-w-0 content-start gap-1.5", className)}>
+/** A start or deadline on the chosen day in the account's zone. */
+export function DateField({ id, label = "Срок", value, timeZone, onChange, error, start = false }: { id: string; label?: string; value: string | null; timeZone: string; onChange(value: string | null): void; error?: string; start?: boolean }) {
+  return <div className="grid min-w-0 content-start gap-1.5">
     <label htmlFor={id} className="field-label">{label} <span className="font-normal text-text-3">· необязательно</span></label>
     <input id={id} type="date" value={deadlineDate(value, timeZone)} className="field-control tabular-nums" aria-invalid={error ? true : undefined}
       aria-describedby={error ? `${id}-error` : undefined}
       onChange={(event) => {
         const date = event.target.value;
         if (!date) { onChange(null); return; }
-        try { onChange(endOfLocalDay(date, timeZone)); } catch { /* a partly typed date stays in the field until it is complete */ }
+        try { onChange(start ? startOfLocalDay(date, timeZone) : endOfLocalDay(date, timeZone)); } catch { /* a partly typed date stays in the field until it is complete */ }
       }} />
     {error && <p id={`${id}-error`} className="text-sm leading-5 text-destructive">{error}</p>}
   </div>;

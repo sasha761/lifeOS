@@ -99,21 +99,9 @@ function commandOptions(input: unknown): GoalCommandOptions {
   if (!parsed.success) throw new InvalidInputError();
   return parsed.data;
 }
-/**
- * A stored draft as the current schema reads it, or null when it is not offered. A draft saved before LFS-222 also has
- * `rhythm` and `timezone`: they are dropped, and a draft left on the removed rhythm step resumes on the summary, the step
- * that followed it. Its deadlines stay the stored moments and are shown in the profile zone.
- */
+/** A draft of the current catalog, or null if the stored data no longer passes its schema. */
 export function readStoredOnboardingAnswers(stored: unknown): OnboardingAnswers | null {
-  let draft = stored;
-  if (typeof stored === "object" && stored !== null && !Array.isArray(stored)) {
-    const fields: Record<string, unknown> = { ...stored };
-    delete fields.rhythm;
-    delete fields.timezone;
-    if (fields.step === "rhythm") fields.step = "summary";
-    draft = fields;
-  }
-  const parsed = onboardingAnswersSchema.safeParse(draft);
+  const parsed = onboardingAnswersSchema.safeParse(stored);
   return parsed.success ? parsed.data : null;
 }
 

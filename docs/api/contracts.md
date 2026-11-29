@@ -533,10 +533,10 @@ Origin публичного URL (403), обязательный `Idempotency-Key
 
 | Метод | Тело и ответ |
 |---|---|
-| `GET /api/v1/onboarding` | без query; `OnboardingState { status, choice, catalog_version, answers, completed_at, updated_at, focus_domains, goals }`. Без строки — `not_started`, `answers: null`; черновик другой версии каталога — `answers: null` |
+| `GET /api/v1/onboarding` | без query; `OnboardingState { status, choice, catalog_version: 2, answers, completed_at, updated_at, focus_domains, goals }`. Без строки — `not_started`, `answers: null`; черновик другой версии каталога — `answers: null` |
 | `PUT /api/v1/onboarding` | `{ answers }` — черновик целиком («Сохранить и выйти»), JSON, Origin публичного URL, без query. `Idempotency-Key` не нужен: черновик заменяется целиком. Статус → `in_progress`; `completed` остаётся `completed`; `choice = wizard`. Цели не создаются. Ответ `OnboardingState` |
 | `PATCH /api/v1/onboarding` | LFS-220. Ровно одно из: `{ status: "in_progress", choice: "wizard" }` («Начать настройку»), `{ status: "dismissed", choice: "blank" }` («Начать с чистого листа»). `{ checkin_rhythm }` удалён в LFS-222 и даёт 400. JSON, Origin, без query, `Idempotency-Key` не нужен: повтор даёт то же состояние. Ответ `OnboardingState` |
-| `POST /api/v1/onboarding/complete` | `{ answers, selected }` («Создать N целей»): JSON, Origin, `Idempotency-Key`. Ответ `OnboardingCompleted { catalog_version: 1, created_goals }` |
+| `POST /api/v1/onboarding/complete` | `{ answers, selected }` («Создать N целей»): JSON, Origin, `Idempotency-Key`. Ответ `OnboardingCompleted { catalog_version: 2, created_goals }` |
 
 Поля `OnboardingState` с LFS-220 (поле `checkin_rhythm` удалено в LFS-222):
 - `focus_domains` — сферы в фокусе в порядке реестра, `[]` если не выбраны;
@@ -559,19 +559,22 @@ Origin публичного URL (403), обязательный `Idempotency-Key
 - `step` — `domains` | ключ выбранной сферы | `summary`;
 - `domains` — ключи реестра без повторов в его порядке («сферы в фокусе»);
 - `spheres` — `{ <sphere>: { skipped, choices[] } }`;
-- `extra` — до 6 целей «+ Добавить цель в другой сфере» в формате `CreateGoalInput`;
+- `extra` — до 6 целей «+ Добавить цель в другой сфере» в формате `CreateNumericGoalInput`;
 - `unchecked` — ключи снятых галочек.
 
-Даты сроков в ответах — моменты UTC; мастер показывает их в часовом поясе профиля, который меняют только в Настройках.
-`PUT` и `complete` с `rhythm`, `timezone` или `step: "rhythm"` — 400. Черновик, сохранённый до LFS-222, при чтении
-(`GET`) отдаётся без `rhythm` и `timezone`, а шаг `rhythm` превращается в `summary`.
+Даты начала и срока в ответах — моменты UTC; мастер показывает их в часовом поясе профиля.
+`PUT` и `complete` с `rhythm`, `timezone` или `step: "rhythm"` — 400. Черновики v1 больше не предлагаются.
 
-Выбор (`OnboardingChoice`) — `{ option, subject, direction, unit, unit_label, baseline, target, due_at }`. Числа —
-строки как ввели, до 40 символов: «3 000» и «21,1» допустимы в черновике и нормализуются при сборке. Варианты и лимиты —
-`ONBOARDING_OPTIONS` и `ONBOARDING_CHOICE_LIMITS` (Здоровье — до 3, остальные — 1). Ключ предложенной цели —
-`<sphere>.<option>` или `extra.<n>`.
+Выбор (`OnboardingChoice`) — `{ option, subject, currency, baseline, target, starts_at, due_at }`. `currency` — NOK
+или USD для числовых вариантов Финансов. Числа — строки до 40 символов, нормализуются при сборке («3 000», «21,1»).
+Даты могут быть `null`. Для «Своего варианта» используется только `subject` (до 120 символов). Список книг в Работе
+допускает до 4000 символов. `ONBOARDING_OPTIONS` и `ONBOARDING_CHOICE_LIMITS` задают допустимые варианты (Финансы и
+Здоровье — до 3, остальные сферы — по 1). Ключ предложения — `<sphere>.<option>` или `extra.<n>`.
 
 `complete` заново строит цели из ответов и создаёт только отмеченные в `selected`:
+- шаблон определяет вид цели, измерения, применимые даты и фиксированную цель 0 для долга;
+- для финансовых накоплений и долга выбирается режим `contributions`, для расходов и числовых целей Языков и
+  Здоровья — `current_value`. Готовые варианты Работы, Проектов, Навыков и любой «Свой вариант» дают `unmeasured`;
 - одной транзакцией создаются цели с `origin = onboarding` и `goal.created` с `source = web` (ключ у первого факта);
 - в профиль пишутся только `focus_domains`; часовой пояс профиля не меняется (LFS-222);
 - состояние становится `completed`, создаётся квитанция `onboarding_receipts`;

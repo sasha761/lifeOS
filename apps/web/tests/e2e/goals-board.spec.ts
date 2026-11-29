@@ -30,6 +30,7 @@ test("board is the default, remembers the list and restores the card focus after
   await expect(board).toBeVisible();
   await page.getByRole("navigation", { name: "Сфера целей" }).getByRole("link", { name: "Проекты" }).click();
   const card = board.getByRole("link", { name: goal.title, exact: true });
+  await expect(card).toHaveAttribute("href", `/goals/${goal.id}?view=board&domain_key=projects`);
   await card.focus();
   await card.press("Enter");
   await expect(page).toHaveURL(`/goals/${goal.id}?view=board&domain_key=projects`);

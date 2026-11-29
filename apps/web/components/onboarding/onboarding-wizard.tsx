@@ -16,19 +16,19 @@ import type { SphereLabels } from "./preview-panel.tsx";
 import { QuestionPreview } from "./preview-panel.tsx";
 import { EMPTY_SPHERE, QuestionStep } from "./question-step.tsx";
 import { SpheresStep } from "./steps.tsx";
-import { EditChoiceDialog, ExtraGoalDialog, SummaryAside, SummaryStep } from "./summary-step.tsx";
+import { EditChoiceDialog, ExtraGoalDialog, SummaryStep } from "./summary-step.tsx";
 
 const HEADING_ID = "onboarding-step-title";
 const ghost = "action-link-secondary action-compact bg-transparent text-muted-foreground hover:text-foreground disabled:pointer-events-none disabled:opacity-45";
 function signIn() { window.location.assign(`/auth/sign-in?next=${encodeURIComponent("/onboarding")}`); }
 
 /**
- * Onboarding wizard (LFS-219, mockups 24–27 and 29): spheres → one question per chosen sphere → summary. The rhythm
+ * Onboarding wizard (mockups 24, 38–41 and 45): spheres → one question per chosen sphere → summary. The rhythm
  * step was removed by LFS-222; dates are in the profile time zone, which changes only in Settings.
  * The answers live in this component until «Сохранить и выйти» (a server draft) or «Создать N целей» (one transaction).
  * After «Далее» and «Назад» the focus moves to the heading of the new step.
  */
-export function OnboardingWizard({ initial, preferences, labels }: { initial: OnboardingState; preferences: UserPreferences; labels: SphereLabels }) {
+export function OnboardingWizard({ initial, preferences, labels, openedAt }: { initial: OnboardingState; preferences: UserPreferences; labels: SphereLabels; openedAt: string }) {
   const router = useRouter();
   const [answers, setAnswers] = useState<OnboardingAnswers>(() => initial.answers ?? emptyOnboardingAnswers());
   const [missing, setMissing] = useState<OnboardingStep | null>(null);
@@ -82,6 +82,7 @@ export function OnboardingWizard({ initial, preferences, labels }: { initial: On
     const answered = { ...answers, spheres: { ...answers.spheres, [step]: { ...sphere, skipped: false } } };
     const invalid = buildOnboardingGoals(answered).find((proposal) => proposal.domainKey === step && proposal.source !== "extra" && proposal.issues.length > 0);
     if (invalid) {
+      if (sphere.skipped) setSphere(step, { ...sphere, skipped: false });
       setChecked((current) => new Set(current).add(step));
       setActive((current) => ({ ...current, [step]: invalid.option }));
       focusInvalid();
@@ -173,35 +174,32 @@ export function OnboardingWizard({ initial, preferences, labels }: { initial: On
       <Stepper steps={steps} index={index} labels={labels} answers={answers} />
       {step === "domains" && <SpheresStep labels={labels} domains={answers.domains} missing={missing === "domains"} headingRef={heading} headingId={HEADING_ID}
         onChange={(domains) => { setMissing(null); setAnswers((current) => ({ ...current, domains })); }} />}
-      {step !== "domains" && <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-7">
-        <div className="grid min-w-0 gap-4">
-          {isSphereStep(step) && sphere && <QuestionStep key={step} domainKey={step} label={labels[step]} sphere={sphere} proposals={stepProposals}
-            showIssues={checked.has(step)} missingChoice={missing === step} timeZone={timeZone} preferences={preferences}
-            active={active[step] ?? null} onActiveChange={(option) => setActive((current) => ({ ...current, [step]: option }))}
-            onChange={(next) => { setMissing(null); setSphere(step, next); }} headingRef={heading} headingId={HEADING_ID} />}
-          {step === "summary" && <>
-            {createError && <FormAlert tone="error">{createError.message}
-              {createError.uncertain && <p className="mt-1">Ответы зафиксированы для повтора. Нажмите кнопку ещё раз: повтор не создаст цели второй раз.</p>}</FormAlert>}
-            <SummaryStep answers={answers} proposals={proposals} labels={labels} preferences={preferences} failedKey={failedKey} headingRef={heading} headingId={HEADING_ID}
-              onToggle={(key, on) => setAnswers((current) => ({ ...current, unchecked: on ? current.unchecked.filter((value) => value !== key) : [...current.unchecked, key] }))}
-              onEdit={setEditing} onAddExtra={() => setAddingExtra(true)}
-              onRemoveExtra={(position) => setAnswers((current) => ({ ...current, extra: current.extra.filter((_, at) => at !== position),
-                // Keys of the extra goals follow their position, so the ticks of the goals after it move with them.
-                unchecked: current.unchecked.filter((key) => !key.startsWith("extra.")).concat(current.unchecked.filter((key) => key.startsWith("extra."))
-                  .map((key) => Number(key.split(".")[1])).filter((at) => at !== position).map((at) => `extra.${at > position ? at - 1 : at}`)) }))}
-              onAnswerNow={(key) => { setReturnToSummary(true); go(key); }} />
-          </>}
-        </div>
-        {isSphereStep(step) && <QuestionPreview proposals={stepProposals} preferences={preferences} note={ONBOARDING_QUESTIONS[step].note}
+      {isSphereStep(step) && sphere && <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-7">
+        <QuestionStep key={step} domainKey={step} label={labels[step]} sphere={sphere} proposals={stepProposals}
+          showIssues={checked.has(step)} missingChoice={missing === step} timeZone={timeZone} preferences={preferences}
+          active={active[step] ?? null} onActiveChange={(option) => setActive((current) => ({ ...current, [step]: option }))}
+          onChange={(next) => { setMissing(null); setSphere(step, next); }} headingRef={heading} headingId={HEADING_ID} />
+        <QuestionPreview proposals={stepProposals} preferences={preferences} openedAt={openedAt} note={ONBOARDING_QUESTIONS[step].note}
           active={active[step] ?? sphere?.choices.at(-1)?.option ?? null}
           answered={[{ label: "Важные сферы", value: String(answers.domains.length) },
             ...steps.slice(1, index).filter(isSphereStep).map((key) => {
               const count = proposals.filter((proposal) => proposal.domainKey === key && proposal.source !== "extra").length;
               return { label: labels[key], value: answers.spheres[key]?.skipped || count === 0 ? "пропущено" : `${count} ${plural(count, GOAL_FORMS)}` };
             })]}
-          remaining={steps.slice(index + 1, -1).filter(isSphereStep).map((key) => labels[key])} />}
-        {step === "summary" && <SummaryAside answers={answers} selected={summaryCount} />}
+          remaining={steps.slice(index + 1, -1).filter(isSphereStep).map((key) => labels[key])} />
       </div>}
+      {step === "summary" && <>
+        {createError && <FormAlert tone="error">{createError.message}
+          {createError.uncertain && <p className="mt-1">Ответы зафиксированы для повтора. Нажмите кнопку ещё раз: повтор не создаст цели второй раз.</p>}</FormAlert>}
+        <SummaryStep answers={answers} proposals={proposals} labels={labels} preferences={preferences} selected={summaryCount} failedKey={failedKey} headingRef={heading} headingId={HEADING_ID}
+          onToggle={(key, on) => setAnswers((current) => ({ ...current, unchecked: on ? current.unchecked.filter((value) => value !== key) : [...current.unchecked, key] }))}
+          onEdit={setEditing} onAddExtra={() => setAddingExtra(true)}
+          onRemoveExtra={(position) => setAnswers((current) => ({ ...current, extra: current.extra.filter((_, at) => at !== position),
+            // Keys of the extra goals follow their position, so the ticks of the goals after it move with them.
+            unchecked: current.unchecked.filter((key) => !key.startsWith("extra.")).concat(current.unchecked.filter((key) => key.startsWith("extra."))
+              .map((key) => Number(key.split(".")[1])).filter((at) => at !== position).map((at) => `extra.${at > position ? at - 1 : at}`)) }))}
+          onAnswerNow={(key) => { setReturnToSummary(true); go(key); }} />
+      </>}
     </main>
     {/* Sticky at the bottom of the column: on screen while the step scrolls, at the end of a full-page capture. */}
     <footer className="sticky bottom-0 z-10 isolate border-t bg-background before:absolute before:inset-0 before:-z-10 before:bg-card/45">

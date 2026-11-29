@@ -1,38 +1,41 @@
 import {
-  createNumericGoalInputSchema, DOMAIN_KEYS, GOAL_UNIT_LABEL_MAX_LENGTH, goalDecimalSchema, LANGUAGE_LEVELS, ONBOARDING_CHOICE_LIMITS, ONBOARDING_LANGUAGE_MAX_LENGTH, ONBOARDING_NAME_MAX_LENGTH, ONBOARDING_OPTIONS, ONBOARDING_OWN_TITLE_MAX_LENGTH,
+  createNumericGoalInputSchema, createUnmeasuredGoalInputSchema, DOMAIN_KEYS, GOAL_DESCRIPTION_MAX_LENGTH, goalDecimalSchema, LANGUAGE_LEVELS,
+  ONBOARDING_CHOICE_LIMITS, ONBOARDING_LANGUAGE_MAX_LENGTH, ONBOARDING_NAME_MAX_LENGTH, ONBOARDING_OPTIONS, ONBOARDING_OWN_TITLE_MAX_LENGTH,
 } from "@lifeos/contracts";
-import type { CreateNumericGoalInput, DomainKey, NumericGoal, OnboardingAnswers, OnboardingChoice } from "@lifeos/contracts";
+import type { CreateGoalInput, CreateNumericGoalInput, DomainKey, NumericGoal, OnboardingAnswers, OnboardingChoice } from "@lifeos/contracts";
 
 /*
- * Question catalog v1 of the onboarding wizard (LFS-219, ADR-012, docs/reference/ui/ONBOARDING.md) as data, outside the
- * components. An option is a goal template: title, how progress is counted and the unit; the numbers come only from the
- * person. Pure module without services: the browser imports it through `@lifeos/domain/onboarding` for the live preview.
+ * Question catalog v2 (LFS-227, ADR-012). Each option defines the goal kind, its fields and how progress is counted.
+ * The browser imports this pure module through `@lifeos/domain/onboarding` for the live preview.
  */
 
-/** Unit of a template: fixed, a currency the person picks (NOK/USD), a language level or the person's own unit. */
+/** Unit of a numeric template. */
 export type OnboardingUnitSpec =
   | { kind: "fixed"; unit: NumericGoal["unit"]; unit_label: string | null }
   | { kind: "currency" }
-  | { kind: "level" }
-  | { kind: "own" };
+  | { kind: "level" };
 /** One number field of «Уточните цифры»: which goal value it is, its caption and the prefilled value. */
 export type OnboardingNumberField = { field: "baseline" | "target"; label: string; initial: string };
-export type OnboardingSubjectField = { label: string; placeholder: string; required: boolean; maxLength: number };
+export type OnboardingSubjectField = { label: string; placeholder: string; required: boolean; maxLength: number; multiline?: boolean };
 export type OnboardingOption = {
   key: string;
   label: string;
   description: string | null;
-  /** `own`: the person chooses «Увеличить» or «Уменьшить». */
-  direction: NumericGoal["direction"] | "own";
-  unit: OnboardingUnitSpec;
-  /** A text the title is made of: the own title, the language, a project or course name. */
   subject: OnboardingSubjectField | null;
-  numbers: readonly [OnboardingNumberField, OnboardingNumberField];
   hint: string | null;
-  /** Title of the goal from the subject and the target as typed; never invents a number. */
   title(values: { subject: string; target: string | null }): string;
-};
-export type OnboardingUnitHint = { unit: NumericGoal["unit"]; unit_label: string | null };
+} & ({
+  kind: "numeric";
+  direction: NumericGoal["direction"];
+  unit: OnboardingUnitSpec;
+  measurementMode?: NumericGoal["measurement_mode"];
+  numbers: readonly [OnboardingNumberField] | readonly [OnboardingNumberField, OnboardingNumberField];
+  fixedTarget?: string;
+} | {
+  kind: "unmeasured";
+  dates?: "deadline" | "range";
+  describeSubject?: boolean;
+});
 export type OnboardingQuestion = {
   domainKey: DomainKey;
   /** Step 1 card: what the sphere covers. */
@@ -43,8 +46,6 @@ export type OnboardingQuestion = {
   /** cards: two columns with a description; chips: languages; tiles: Health, several choices. */
   layout: "cards" | "chips" | "tiles";
   options: readonly OnboardingOption[];
-  /** «Частые единицы» of «Свой вариант». */
-  ownUnits: readonly OnboardingUnitHint[];
   /** Right panel note under «Что получится». */
   note: string | null;
 };
@@ -53,7 +54,6 @@ export const LANGUAGE_LEVEL_UNIT_LABEL = "уровень (A1=1 … C2=6)";
 const LEVEL = { kind: "level" } as const;
 const CURRENCY = { kind: "currency" } as const;
 const custom = (unit_label: string) => ({ kind: "fixed", unit: "custom", unit_label }) as const;
-const COUNT = { kind: "fixed", unit: "count", unit_label: null } as const;
 const NUMBERS_HINT = "Цифры можно поправить позже, пока у цели нет измерений.";
 const now = (label = "Сейчас", initial = ""): OnboardingNumberField => ({ field: "baseline", label, initial });
 const goal = (label = "Цель", initial = ""): OnboardingNumberField => ({ field: "target", label, initial });
@@ -80,16 +80,19 @@ const TIMES = { one: "раз", few: "раза", many: "раз", other: "раза
 const HOURS = { one: "час", few: "часа", many: "часов", other: "часа" };
 const quoted = (subject: string) => `«${subject}»`;
 
-function own(note: string): OnboardingOption {
-  return {
-    key: "own", label: "Свой вариант", description: note, direction: "own", unit: { kind: "own" },
-    subject: { label: "Свой вариант", placeholder: "Напишите цель так, как сказали бы себе", required: true, maxLength: ONBOARDING_OWN_TITLE_MAX_LENGTH },
-    numbers: [now(), goal()], hint: NUMBERS_HINT, title: ({ subject }) => subject,
-  };
+const OWN: OnboardingOption = {
+  key: "own", kind: "unmeasured", label: "Свой вариант", description: "напишите цель своими словами",
+  subject: { label: "Название цели", placeholder: "Напишите цель так, как сказали бы себе", required: true, maxLength: ONBOARDING_OWN_TITLE_MAX_LENGTH, multiline: true },
+  hint: "Позже ассистент предложит сделать цель измеримой.", title: ({ subject }) => subject,
+};
+
+function skill(key: string, label: string): OnboardingOption {
+  return { key, kind: "unmeasured", label, description: null, dates: "deadline", describeSubject: true,
+    subject: named("Что именно хотите освоить", ""), hint: null, title: () => label };
 }
 function language(key: string, label: string): OnboardingOption {
   return {
-    key, label, description: null, direction: "increase", unit: LEVEL, subject: null,
+    key, label, description: null, kind: "numeric", direction: "increase", unit: LEVEL, subject: null,
     numbers: [now("Ваш уровень сейчас"), goal("Хочу достичь")], hint: "Не знаете точно? Выберите ближе к правде, потом поправите.",
     title: ({ target }) => levelTitle(label, target),
   };
@@ -99,124 +102,116 @@ function levelTitle(language: string, target: string | null): string {
   return level && /^[1-6]$/.test(target ?? "") ? `${language} до ${level}` : language;
 }
 
-/** Catalog v1, in registry order; the texts of ONBOARDING.md and mockups 24–29. */
+/** Catalog in registry order, using the fields from ONBOARDING.md and mockups 38–41. */
 export const ONBOARDING_QUESTIONS: Readonly<Record<DomainKey, OnboardingQuestion>> = Object.freeze({
   languages: {
     domainKey: "languages", summary: "уровень, слова, практика", question: "Какой язык вы учите и до какого уровня?",
-    lead: "Выберите язык или напишите свой. Уровень станет числом от 1 до 6, так считается прогресс.", limit: ONBOARDING_CHOICE_LIMITS.languages,
-    layout: "chips", ownUnits: [], note: null,
+    lead: "Выберите язык и укажите уровень или напишите цель своими словами.", limit: ONBOARDING_CHOICE_LIMITS.languages,
+    layout: "chips", note: null,
     options: [
       language("english", "Английский"), language("norwegian", "Норвежский"), language("german", "Немецкий"), language("spanish", "Испанский"),
       { ...language("other", "Другой"), subject: { label: "Какой язык", placeholder: "Например, итальянский", required: true, maxLength: ONBOARDING_LANGUAGE_MAX_LENGTH },
         title: ({ subject, target }) => levelTitle(subject ? subject.charAt(0).toLocaleUpperCase("ru") + subject.slice(1) : "Язык", target) },
+      OWN,
     ],
   },
   finance: {
     domainKey: "finance", summary: "накопления, долги, расходы", question: "Какая у вас финансовая цель на ближайшие полгода?",
-    lead: "Выберите один вариант или напишите свой.", limit: ONBOARDING_CHOICE_LIMITS.finance, layout: "cards",
-    ownUnits: [{ unit: "NOK", unit_label: null }, { unit: "USD", unit_label: null }, { unit: "percent", unit_label: null }], note: null,
+    lead: "Можно выбрать до трёх. Каждый выбор станет отдельной целью.", limit: ONBOARDING_CHOICE_LIMITS.finance, layout: "cards", note: null,
     options: [
-      { key: "emergency_fund", label: "Создать подушку безопасности", description: "запас на несколько месяцев расходов", direction: "increase", unit: CURRENCY,
-        subject: null, numbers: [goal("Сколько нужно"), now("Сколько уже есть", "0")],
-        hint: `Подсказка: подушка обычно равна 3–6 месяцам ваших расходов. ${NUMBERS_HINT}`, title: () => "Подушка безопасности" },
-      { key: "big_purchase", label: "Накопить на крупную покупку", description: "техника, отпуск, переезд", direction: "increase", unit: CURRENCY,
-        subject: named("На что копите", "Например, отпуск"), numbers: [goal("Сколько нужно"), now("Сколько уже есть", "0")], hint: NUMBERS_HINT,
+      { key: "emergency_fund", label: "Создать подушку безопасности", description: "запас на несколько месяцев расходов", kind: "numeric",
+        direction: "increase", unit: CURRENCY, measurementMode: "contributions", subject: null,
+        numbers: [goal("Сколько нужно"), now("Сколько уже есть", "0")], hint: null, title: () => "Подушка безопасности" },
+      { key: "big_purchase", label: "Накопить на крупную покупку", description: "пополнения до нужной суммы", kind: "numeric",
+        direction: "increase", unit: CURRENCY, measurementMode: "contributions",
+        subject: named("На что копите", "Например, отпуск"), numbers: [goal("Сколько нужно"), now("Сколько уже есть", "0")], hint: null,
         title: ({ subject }) => subject ? `Накопить на ${subject}` : "Накопить на крупную покупку" },
-      { key: "debt", label: "Закрыть долг или кредит", description: "сумма будет уменьшаться", direction: "decrease", unit: CURRENCY, subject: null,
-        numbers: [now("Сколько осталось выплатить"), goal("До какой суммы", "0")], hint: `Прогресс — это уменьшение долга. ${NUMBERS_HINT}`,
+      { key: "debt", label: "Закрыть долг или кредит", description: "платежи уменьшают долг до нуля", kind: "numeric", direction: "decrease",
+        unit: CURRENCY, measurementMode: "contributions", fixedTarget: "0", subject: null,
+        numbers: [now("Сумма долга")], hint: "Цель — 0. Каждый платёж уменьшает остаток долга.",
         title: () => "Закрыть долг" },
-      { key: "invest", label: "Начать инвестировать", description: "откладывать сумму каждый месяц", direction: "increase", unit: CURRENCY, subject: null,
-        numbers: [goal("Сколько вложить"), now("Сколько уже вложено", "0")], hint: NUMBERS_HINT, title: () => "Начать инвестировать" },
-      { key: "spend_less", label: "Тратить меньше в месяц", description: "потолок расходов", direction: "decrease", unit: CURRENCY, subject: null,
+      { key: "invest", label: "Начать инвестировать", description: "пополнения до нужной суммы", kind: "numeric", direction: "increase",
+        unit: CURRENCY, measurementMode: "contributions", subject: null,
+        numbers: [goal("Сколько вложить"), now("Сколько уже вложено", "0")], hint: null, title: () => "Начать инвестировать" },
+      { key: "spend_less", label: "Тратить меньше в месяц", description: "расходы за месяц, новое значение", kind: "numeric", direction: "decrease", unit: CURRENCY, subject: null,
         numbers: [now("Сколько тратите в месяц"), goal("Сколько хотите тратить")], hint: `Отмечайте расходы за месяц. ${NUMBERS_HINT}`,
         title: () => "Тратить меньше в месяц" },
-      own("напишите цель своими словами"),
+      OWN,
     ],
   },
   work: {
     domainKey: "work", summary: "поиск работы, рост, обучение", question: "Что главное в работе на ближайшие полгода?",
-    lead: "Выберите один вариант или напишите свой.", limit: ONBOARDING_CHOICE_LIMITS.work, layout: "cards",
-    ownUnits: [{ unit: "custom", unit_label: "откликов" }, { unit: "custom", unit_label: "часов" }, { unit: "count", unit_label: null }, { unit: "custom", unit_label: "модулей" }], note: null,
+    lead: "Выберите один вариант или напишите свой. Цифр здесь не нужно.", limit: ONBOARDING_CHOICE_LIMITS.work, layout: "cards", note: null,
     options: [
-      { key: "job_search", label: "Найти новую работу", description: "считаем отправленные отклики", direction: "increase", unit: custom("откликов"), subject: null,
-        numbers: [goal("Сколько откликов отправить"), now("Уже отправлено", "0")], hint: NUMBERS_HINT, title: () => "Найти новую работу" },
-      { key: "course", label: "Пройти курс или сертификат", description: "считаем пройденные модули", direction: "increase", unit: custom("модулей"),
-        subject: named("Какой курс", "Например, курс по SQL"), numbers: [goal("Сколько модулей всего"), now("Уже пройдено", "0")], hint: NUMBERS_HINT,
-        title: ({ subject }) => subject ? `Пройти курс ${quoted(subject)}` : "Пройти курс или сертификат" },
-      { key: "books", label: "Прочитать книги по профессии", description: "считаем прочитанные книги", direction: "increase", unit: COUNT, subject: null,
-        numbers: [goal("Сколько книг"), now("Уже прочитано", "0")], hint: NUMBERS_HINT,
-        title: ({ target }) => { const books = counted(target, { one: "книгу", few: "книги", many: "книг", other: "книги" }); return books ? `Прочитать ${books} по профессии` : "Прочитать книги по профессии"; } },
-      { key: "practice", label: "Практика технологии", description: "считаем часы практики", direction: "increase", unit: custom("часов"),
-        subject: named("Какой технологии", "Например, TypeScript"), numbers: [goal("Сколько часов"), now("Уже есть", "0")], hint: NUMBERS_HINT,
-        title: ({ subject }) => subject ? `Практика ${subject}` : "Практика технологии" },
-      own("напишите цель своими словами"),
+      { key: "job_search", label: "Найти новую работу", description: "отметите, когда найдёте", kind: "unmeasured", dates: "deadline",
+        subject: named("В какой сфере ищете работу", "Например, frontend-разработка"), describeSubject: true,
+        hint: "Воронка откликов появится в модуле «Поиск работы».", title: () => "Найти новую работу" },
+      { key: "course", label: "Пройти курс или сертификат", description: "чему научиться, даты начала и окончания", kind: "unmeasured", dates: "range",
+        subject: named("Чему хотите научиться", "Например, SQL для аналитики"), describeSubject: true,
+        hint: "Когда закончите курс, отметьте цель достигнутой.",
+        title: ({ subject }) => subject ? `Пройти курс: ${subject}` : "Пройти курс или сертификат" },
+      { key: "books", label: "Прочитать книги по профессии", description: "список книг и срок", kind: "unmeasured", dates: "deadline",
+        subject: { ...named("Какие книги хотите прочитать", "", GOAL_DESCRIPTION_MAX_LENGTH), multiline: true }, describeSubject: true,
+        hint: "Список попадёт в описание цели.", title: () => "Прочитать книги по профессии" },
+      { key: "practice", label: "Практика технологии", description: "какая технология и срок", kind: "unmeasured", dates: "deadline",
+        subject: { ...named("Какая технология", "Например, TypeScript"), required: true }, describeSubject: true,
+        hint: "Отметьте цель, когда освоите технологию.", title: ({ subject }) => subject ? `Практика ${subject}` : "Практика технологии" },
+      OWN,
     ],
   },
   projects: {
     domainKey: "projects", summary: "личные проекты и их этапы", question: "Какой личный проект вы хотите продвинуть?",
-    lead: "Выберите один вариант или напишите свой. Проект делится на этапы — так видно, сколько осталось.", limit: ONBOARDING_CHOICE_LIMITS.projects, layout: "cards",
-    ownUnits: [{ unit: "custom", unit_label: "этапов" }, { unit: "custom", unit_label: "публикаций в месяц" }, { unit: "count", unit_label: null }], note: null,
+    lead: "Выберите один вариант или напишите свой.", limit: ONBOARDING_CHOICE_LIMITS.projects, layout: "chips", note: null,
     options: [
-      { key: "launch", label: "Запустить новый", description: "от идеи до запуска по этапам", direction: "increase", unit: custom("этапов"),
-        subject: named("Название проекта", "Например, сайт-портфолио"), numbers: [goal("Этапов всего"), now("Этапов готово", "0")], hint: NUMBERS_HINT,
+      { key: "launch", label: "Запустить новый", description: null, kind: "unmeasured",
+        subject: { ...named("Название проекта", "Например, сайт-портфолио"), required: true },
+        hint: "Этапы, срок и задачи можно будет настроить на странице проекта.",
         title: ({ subject }) => subject ? `Запустить ${quoted(subject)}` : "Запустить новый проект" },
-      { key: "finish", label: "Закончить начатый", description: "довести до конца то, что уже идёт", direction: "increase", unit: custom("этапов"),
-        subject: named("Название проекта", "Например, сайт-портфолио"), numbers: [goal("Этапов всего"), now("Этапов готово", "0")], hint: NUMBERS_HINT,
+      { key: "finish", label: "Закончить начатый", description: null, kind: "unmeasured",
+        subject: { ...named("Название проекта", "Например, сайт-портфолио"), required: true },
+        hint: "Этапы, срок и задачи можно будет настроить на странице проекта.",
         title: ({ subject }) => subject ? `Закончить ${quoted(subject)}` : "Закончить начатый проект" },
-      { key: "regular", label: "Вести регулярно", description: "считаем публикации в месяц", direction: "increase", unit: custom("публикаций в месяц"),
-        subject: named("Название проекта", "Например, блог"), numbers: [goal("Публикаций в месяц"), now("Сейчас в месяц", "0")], hint: NUMBERS_HINT,
-        title: ({ subject }) => subject ? `Вести ${quoted(subject)} регулярно` : "Вести проект регулярно" },
-      own("напишите цель своими словами"),
+      OWN,
     ],
   },
   skills: {
-    domainKey: "skills", summary: "хобби и навыки с измеримым ростом", question: "Какой навык хотите прокачать?",
-    lead: "Выберите один вариант или напишите свой.", limit: ONBOARDING_CHOICE_LIMITS.skills, layout: "cards",
-    ownUnits: [{ unit: "custom", unit_label: "часов практики" }, { unit: "custom", unit_label: "рейтинг" }, { unit: "custom", unit_label: "работ" }, { unit: "minutes", unit_label: null }], note: null,
+    domainKey: "skills", summary: "хобби и освоение навыков", question: "Какой навык хотите прокачать?",
+    lead: "Выберите один вариант или напишите свой.", limit: ONBOARDING_CHOICE_LIMITS.skills, layout: "chips", note: null,
     options: [
-      { key: "chess", label: "Шахматы", description: "считаем рейтинг", direction: "increase", unit: custom("рейтинг"), subject: null,
-        numbers: [now("Рейтинг сейчас"), goal("Хочу рейтинг")], hint: NUMBERS_HINT,
-        title: ({ target }) => { const rating = titleNumber(target); return rating ? `Шахматы: рейтинг ${rating}` : "Шахматы"; } },
-      { key: "programming", label: "Программирование", description: "считаем часы практики", direction: "increase", unit: custom("часов практики"), subject: null,
-        numbers: [now("Сейчас", "0"), goal()], hint: NUMBERS_HINT,
-        title: ({ target }) => { const hours = counted(target, HOURS); return hours ? `Программирование: ${hours} практики` : "Программирование"; } },
-      { key: "instrument", label: "Музыкальный инструмент", description: "считаем часы практики", direction: "increase", unit: custom("часов практики"), subject: null,
-        numbers: [now("Сейчас", "0"), goal()], hint: NUMBERS_HINT,
-        title: ({ target }) => { const hours = counted(target, HOURS); return hours ? `Музыкальный инструмент: ${hours} практики` : "Музыкальный инструмент"; } },
-      { key: "drawing", label: "Рисование", description: "считаем готовые работы", direction: "increase", unit: custom("работ"), subject: null,
-        numbers: [now("Сейчас", "0"), goal()], hint: NUMBERS_HINT,
-        title: ({ target }) => { const works = counted(target, { one: "работа", few: "работы", many: "работ", other: "работы" }); return works ? `Рисование: ${works}` : "Рисование"; } },
-      own("напишите цель своими словами"),
+      skill("chess", "Шахматы"), skill("programming", "Программирование"),
+      skill("instrument", "Музыкальный инструмент"), skill("drawing", "Рисование"), OWN,
     ],
   },
   health: {
     domainKey: "health", summary: "тренировки, вес, сон, шаги", question: "Что для вас главное в здоровье сейчас?",
     lead: "Можно выбрать до трёх. Каждый выбор станет отдельной целью.", limit: ONBOARDING_CHOICE_LIMITS.health, layout: "tiles",
-    ownUnits: [{ unit: "custom", unit_label: "км" }, { unit: "custom", unit_label: "тренировок в неделю" }, { unit: "custom", unit_label: "кг" },
-      { unit: "custom", unit_label: "часов сна" }, { unit: "custom", unit_label: "шагов в день" }],
-    note: "Свой ответ сохраняется как есть, вашими словами. Не уверены в цифрах? Оставьте примерные: пока у цели нет измерений, их можно поправить.",
+    note: "Цифры для измеримых целей можно поправить позже, пока у цели нет измерений.",
     options: [
-      { key: "training", label: "Регулярные тренировки", description: null, direction: "increase", unit: custom("тренировок в неделю"), subject: null,
+      { key: "training", label: "Регулярные тренировки", description: null, kind: "numeric", direction: "increase", unit: custom("тренировок в неделю"), subject: null,
         numbers: [now("Сейчас", "0"), goal()], hint: NUMBERS_HINT,
         title: ({ target }) => { const times = counted(target, TIMES); return times ? `Тренировки ${times} в неделю` : "Регулярные тренировки"; } },
-      { key: "weight", label: "Снизить вес", description: null, direction: "decrease", unit: custom("кг"), subject: null,
+      { key: "weight", label: "Снизить вес", description: null, kind: "numeric", direction: "decrease", unit: custom("кг"), subject: null,
         numbers: [now(), goal()], hint: NUMBERS_HINT,
         title: ({ target }) => { const weight = titleNumber(target); return weight ? `Вес до ${weight} кг` : "Снизить вес"; } },
-      { key: "sleep", label: "Больше спать", description: null, direction: "increase", unit: custom("часов сна"), subject: null,
+      { key: "sleep", label: "Больше спать", description: null, kind: "numeric", direction: "increase", unit: custom("часов сна"), subject: null,
         numbers: [now(), goal()], hint: NUMBERS_HINT,
         title: ({ target }) => { const hours = counted(target, HOURS); return hours ? `Спать ${hours}` : "Больше спать"; } },
-      { key: "walk", label: "Больше ходить пешком", description: null, direction: "increase", unit: custom("шагов в день"), subject: null,
+      { key: "walk", label: "Больше ходить пешком", description: null, kind: "numeric", direction: "increase", unit: custom("шагов в день"), subject: null,
         numbers: [now(), goal()], hint: NUMBERS_HINT,
         title: ({ target }) => { const steps = counted(target, { one: "шаг", few: "шага", many: "шагов", other: "шага" }); return steps ? `Ходить ${steps} в день` : "Больше ходить пешком"; } },
-      { key: "sweets", label: "Меньше сладкого", description: null, direction: "decrease", unit: custom("раз в неделю"), subject: null,
+      { key: "sweets", label: "Меньше сладкого", description: null, kind: "numeric", direction: "decrease", unit: custom("раз в неделю"), subject: null,
         numbers: [now(), goal()], hint: NUMBERS_HINT, title: () => "Меньше сладкого" },
-      own("напишите цель своими словами"),
+      OWN,
     ],
   },
 });
 
 /** A field of the step where the person can fix the reason a proposed goal is not valid yet. */
-export type OnboardingIssueField = "subject" | "direction" | "unit" | "unit_label" | "baseline" | "target" | "due_at";
+export type OnboardingIssueField = "subject" | "baseline" | "target" | "starts_at" | "due_at";
+type OnboardingDraft =
+  | (Pick<CreateNumericGoalInput, "kind" | "title" | "direction" | "unit" | "unit_label" | "baseline" | "target" | "starts_at" | "due_at">
+    & { measurement_mode: NumericGoal["measurement_mode"] })
+  | Pick<Extract<CreateGoalInput, { kind: "unmeasured" }>, "kind" | "title" | "starts_at" | "due_at">;
 /**
  * A goal built from the answers. `input` passes the public creation contract (and is what «Создать N целей» creates)
  * or is null with the fields to fix. `draft` is what the preview and the summary show either way.
@@ -224,11 +219,11 @@ export type OnboardingIssueField = "subject" | "direction" | "unit" | "unit_labe
 export type OnboardingProposal = {
   key: string;
   domainKey: DomainKey;
-  /** From a template, from «Свой вариант» (or «Другой» language) or added on the summary. */
+  /** From a template, from «Свой вариант» or added on the summary. */
   source: "answer" | "own" | "extra";
   option: string | null;
-  draft: Pick<CreateNumericGoalInput, "title" | "direction" | "unit" | "unit_label" | "baseline" | "target" | "due_at">;
-  input: CreateNumericGoalInput | null;
+  draft: OnboardingDraft;
+  input: CreateGoalInput | null;
   issues: readonly OnboardingIssueField[];
 };
 
@@ -244,36 +239,50 @@ export function findOnboardingOption(domainKey: DomainKey, option: string): Onbo
 function unitOf(spec: OnboardingUnitSpec, choice: OnboardingChoice): Pick<CreateNumericGoalInput, "unit" | "unit_label"> {
   if (spec.kind === "fixed") return { unit: spec.unit, unit_label: spec.unit_label };
   if (spec.kind === "level") return { unit: "custom", unit_label: LANGUAGE_LEVEL_UNIT_LABEL };
-  if (spec.kind === "currency") return { unit: choice.unit, unit_label: null };
-  return { unit: choice.unit, unit_label: choice.unit === "custom" ? choice.unit_label.trim() : null };
+  return { unit: choice.currency, unit_label: null };
 }
 
-const ISSUE_PATHS: Readonly<Record<string, OnboardingIssueField>> = { title: "subject", direction: "direction", unit: "unit", unit_label: "unit_label", baseline: "baseline", target: "target", due_at: "due_at" };
+const ISSUE_PATHS: Readonly<Record<string, OnboardingIssueField>> = {
+  title: "subject", description: "subject", baseline: "baseline", target: "target", starts_at: "starts_at", due_at: "due_at",
+};
 
 function proposalOf(domainKey: DomainKey, choice: OnboardingChoice): OnboardingProposal | null {
   const option = findOnboardingOption(domainKey, choice.option);
   if (!option) return null;
   const issues = new Set<OnboardingIssueField>();
-  const subject = choice.subject.trim();
-  if (option.subject && ((option.subject.required && subject.length === 0) || subject.length > option.subject.maxLength)) issues.add("subject");
-  const baseline = onboardingDecimal(choice.baseline);
-  const target = onboardingDecimal(choice.target);
-  const unit = unitOf(option.unit, choice);
-  if (option.unit.kind === "currency" && unit.unit !== "NOK" && unit.unit !== "USD") issues.add("unit");
-  if (option.unit.kind === "own" && unit.unit === "custom" && (unit.unit_label ?? "").length > GOAL_UNIT_LABEL_MAX_LENGTH) issues.add("unit_label");
-  if (option.unit.kind === "level") {
-    // Levels are A1…C2 only: whole numbers 1…6.
-    if (!/^[1-6]$/.test(baseline)) issues.add("baseline");
-    if (!/^[1-6]$/.test(target)) issues.add("target");
+  const subject = option.subject ? choice.subject.trim() : "";
+  if (option.subject && ((option.subject.required && !subject) || subject.length > option.subject.maxLength)) issues.add("subject");
+  let draft: OnboardingDraft;
+  let description: string | null = null;
+  if (option.kind === "numeric") {
+    const baseline = onboardingDecimal(choice.baseline);
+    const target = option.fixedTarget ?? onboardingDecimal(choice.target);
+    if (option.unit.kind === "level") {
+      if (!/^[1-6]$/.test(baseline)) issues.add("baseline");
+      if (!/^[1-6]$/.test(target)) issues.add("target");
+    }
+    draft = {
+      kind: "numeric", title: option.title({ subject, target: target || null }), direction: option.direction,
+      measurement_mode: option.measurementMode ?? "current_value", ...unitOf(option.unit, choice),
+      baseline, target, starts_at: null, due_at: choice.due_at,
+    };
+  } else {
+    draft = {
+      kind: "unmeasured", title: option.title({ subject, target: null }),
+      starts_at: option.dates === "range" ? choice.starts_at : null, due_at: option.dates ? choice.due_at : null,
+    };
+    if (option.describeSubject) description = subject || null;
   }
-  const draft = {
-    title: option.title({ subject, target: target.length ? target : null }).trim(),
-    direction: option.direction === "own" ? choice.direction : option.direction,
-    ...unit, baseline, target, due_at: choice.due_at,
-  };
-  const parsed = createNumericGoalInputSchema.safeParse({ domain_key: domainKey, ...draft });
-  if (!parsed.success) for (const issue of parsed.error.issues) issues.add(ISSUE_PATHS[String(issue.path[0])] ?? "target");
-  const source = option.unit.kind === "own" || option.key === "other" ? "own" : "answer";
+  // Parse the appropriate branch to retain validation paths for the editable fields.
+  const schema = draft.kind === "numeric" ? createNumericGoalInputSchema : createUnmeasuredGoalInputSchema;
+  const parsed = schema.safeParse({ domain_key: domainKey, ...draft, description });
+  if (!parsed.success) {
+    for (const issue of parsed.error.issues) {
+      const field = ISSUE_PATHS[String(issue.path[0])] ?? "subject";
+      issues.add(field === "target" && option.kind === "numeric" && option.fixedTarget !== undefined ? "baseline" : field);
+    }
+  }
+  const source = option.key === "own" ? "own" : "answer";
   return { key: `${domainKey}.${option.key}`, domainKey, source, option: option.key, draft,
     input: parsed.success && issues.size === 0 ? parsed.data : null, issues: [...issues] };
 }
@@ -296,7 +305,7 @@ export function buildOnboardingGoals(answers: OnboardingAnswers): OnboardingProp
   }
   answers.extra.forEach((input, index) => {
     proposals.push({ key: `extra.${index}`, domainKey: input.domain_key, source: "extra", option: null,
-      draft: { title: input.title, direction: input.direction, unit: input.unit, unit_label: input.unit_label, baseline: input.baseline, target: input.target, due_at: input.due_at },
+      draft: { ...input, measurement_mode: input.measurement_mode ?? "current_value" },
       input, issues: [] });
   });
   return proposals;
@@ -312,11 +321,9 @@ export function emptyOnboardingAnswers(): OnboardingAnswers {
   return { step: "domains", domains: [], spheres: {}, extra: [], unchecked: [] };
 }
 
-/** A fresh choice of an option: the template's prefilled numbers, NOK for money, «Увеличить» for an own goal. */
+/** A fresh choice of an option, with prefilled numbers where the template supplies them. */
 export function newOnboardingChoice(domainKey: DomainKey, optionKey: string): OnboardingChoice {
   const option = findOnboardingOption(domainKey, optionKey);
-  const initial = (field: "baseline" | "target") => option?.numbers.find((number) => number.field === field)?.initial ?? "";
-  return { option: optionKey, subject: "", direction: option && option.direction !== "own" ? option.direction : "increase",
-    unit: option?.unit.kind === "fixed" ? option.unit.unit : option?.unit.kind === "level" ? "custom" : option?.unit.kind === "own" ? "custom" : "NOK",
-    unit_label: "", baseline: initial("baseline"), target: initial("target"), due_at: null };
+  const initial = (field: "baseline" | "target") => option?.kind === "numeric" ? option.numbers.find((number) => number.field === field)?.initial ?? "" : "";
+  return { option: optionKey, subject: "", currency: "NOK", baseline: initial("baseline"), target: initial("target"), starts_at: null, due_at: null };
 }

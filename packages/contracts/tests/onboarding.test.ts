@@ -6,13 +6,13 @@ import {
 
 const time = "2026-11-20T10:00:00.000Z";
 const choice = (option: string, values: Record<string, unknown> = {}) =>
-  ({ option, subject: "", direction: "increase", unit: "custom", unit_label: "", baseline: "", target: "", due_at: null, ...values });
+  ({ option, subject: "", currency: "NOK", baseline: "", target: "", starts_at: null, due_at: null, ...values });
 const empty = { step: "domains", domains: [], spheres: {}, extra: [], unchecked: [] };
 const draft = {
   step: "health", domains: ["finance", "health"], unchecked: ["health.training"],
   extra: [{ domain_key: "work", title: "Отклики", unit: "count", baseline: "0", target: "10", direction: "increase" }],
   spheres: {
-    finance: { skipped: false, choices: [choice("emergency_fund", { unit: "NOK", target: "3 000", baseline: "abc" })] },
+    finance: { skipped: false, choices: [choice("emergency_fund", { currency: "NOK", target: "3 000", baseline: "abc" })] },
     health: { skipped: false, choices: [choice("training"), choice("own", { subject: "Свой" })] },
   },
 };
@@ -26,17 +26,20 @@ describe("onboarding draft (LFS-219)", () => {
     expect(saveOnboardingDraftInputSchema.parse({ answers: draft }).answers.step).toBe("health");
   });
 
-  it("knows the options of catalog v1 and the choice limits: Health up to three, other spheres one", () => {
+  it("knows the options of catalog v2 and allows three in Finance and Health", () => {
     expect(Object.keys(ONBOARDING_OPTIONS)).toEqual([...DOMAIN_KEYS]);
-    expect(ONBOARDING_CHOICE_LIMITS).toEqual({ languages: 1, finance: 1, work: 1, projects: 1, skills: 1, health: 3 });
-    expect(ONBOARDING_GOALS_MAX).toBe(8 + 6);
+    expect(ONBOARDING_CHOICE_LIMITS).toEqual({ languages: 1, finance: 3, work: 1, projects: 1, skills: 1, health: 3 });
+    expect(ONBOARDING_GOALS_MAX).toBe(10 + 6);
     const health = (choices: unknown[]) => onboardingAnswersSchema.safeParse({ ...empty, domains: ["health"], spheres: { health: { skipped: false, choices } } }).success;
     expect(health([choice("training"), choice("sleep"), choice("own")])).toBe(true);
     expect(health([choice("training"), choice("sleep"), choice("walk"), choice("own")])).toBe(false);
     expect(health([choice("training"), choice("training")])).toBe(false);
     expect(health([choice("emergency_fund")])).toBe(false);
     const finance = (choices: unknown[]) => onboardingAnswersSchema.safeParse({ ...empty, domains: ["finance"], spheres: { finance: { skipped: false, choices } } }).success;
-    expect(finance([choice("debt"), choice("invest")])).toBe(false);
+    expect(finance([choice("debt"), choice("invest"), choice("own")])).toBe(true);
+    expect(finance([choice("debt"), choice("invest"), choice("own"), choice("spend_less")])).toBe(false);
+    expect(finance([choice("debt", { currency: "EUR" })])).toBe(false);
+    expect(onboardingAnswersSchema.safeParse({ ...empty, spheres: { projects: { skipped: false, choices: [choice("regular")] } } }).success).toBe(false);
   });
 
   it("rejects spheres out of registry order, a step of a sphere that was not chosen and unknown fields", () => {
@@ -79,15 +82,15 @@ describe("completion and state DTOs (LFS-219)", () => {
   });
 
   it("describes the state: a completed setup has its time, a later draft keeps it", () => {
-    const state = { status: "completed", choice: "wizard", catalog_version: 1, answers: null, completed_at: time, updated_at: time,
+    const state = { status: "completed", choice: "wizard", catalog_version: 2, answers: null, completed_at: time, updated_at: time,
       focus_domains: [], goals: { total: 0, onboarding: 0, examples: 0 } };
     expect(onboardingStateSchema.parse(state).status).toBe("completed");
     expect(onboardingStateSchema.safeParse({ ...state, completed_at: null }).success).toBe(false);
     expect(onboardingStateSchema.parse({ ...state, status: "in_progress" }).completed_at).toBe(time);
-    expect(onboardingStateSchema.safeParse({ ...state, catalog_version: 2 }).success).toBe(false);
+    expect(onboardingStateSchema.safeParse({ ...state, catalog_version: 1 }).success).toBe(false);
     expect(onboardingStateSchema.safeParse({ ...state, choice: "robot" }).success).toBe(false);
-    expect(onboardingCompletedSchema.safeParse({ catalog_version: 1, created_goals: 0 }).success).toBe(false);
-    expect(onboardingCompletedSchema.parse({ catalog_version: 1, created_goals: 4 }).created_goals).toBe(4);
+    expect(onboardingCompletedSchema.safeParse({ catalog_version: 2, created_goals: 0 }).success).toBe(false);
+    expect(onboardingCompletedSchema.parse({ catalog_version: 2, created_goals: 4 }).created_goals).toBe(4);
   });
 
   it("lets an API error name the rejected item by a fixed key, never by free text", () => {
@@ -106,7 +109,7 @@ describe("completion and state DTOs (LFS-219)", () => {
 });
 
 describe("first-visit popup and Settings (LFS-220)", () => {
-  const settings = { status: "completed", choice: "example", catalog_version: 1, answers: null, completed_at: time, updated_at: time,
+  const settings = { status: "completed", choice: "example", catalog_version: 2, answers: null, completed_at: time, updated_at: time,
     focus_domains: ["finance", "health"], goals: { total: 9, onboarding: 0, examples: 7 } };
 
   it("accepts exactly a start choice of the popup; the rhythm from Settings is gone (LFS-222)", () => {

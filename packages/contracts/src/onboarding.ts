@@ -1,28 +1,28 @@
 import { z } from "zod";
 import { DOMAIN_KEYS, domainKeySchema } from "./domains.ts";
 import type { DomainKey } from "./domains.ts";
-import { createNumericGoalInputSchema, GOAL_UNIT_LABEL_MAX_LENGTH, goalDirectionSchema, goalInstantSchema, goalUnitSchema } from "./goals.ts";
+import { createNumericGoalInputSchema, GOAL_CURRENCY_UNITS, GOAL_DESCRIPTION_MAX_LENGTH, goalInstantSchema } from "./goals.ts";
 
 /**
  * Onboarding wizard (LFS-219, ADR-012): spheres → one question per chosen sphere in registry order → summary. The
  * rhythm step was removed by LFS-222.
  * Version of the question catalog; answers saved with another version are not offered as a draft.
  */
-export const ONBOARDING_CATALOG_VERSION = 1;
+export const ONBOARDING_CATALOG_VERSION = 2;
 /** `dismissed` and the start `choice` are stored from LFS-219 on, so that the first-visit popup (LFS-220) needs no migration. */
 export const ONBOARDING_STATUSES = Object.freeze(["not_started", "in_progress", "completed", "dismissed"] as const);
 export const ONBOARDING_START_CHOICES = Object.freeze(["example", "wizard", "blank"] as const);
-/** Answer options of catalog v1 per sphere; `own`/`other` is the person's own wording. */
+/** Answer options per sphere. `other` is another language, while `own` is a goal written by the person. */
 export const ONBOARDING_OPTIONS = Object.freeze({
-  languages: ["english", "norwegian", "german", "spanish", "other"],
+  languages: ["english", "norwegian", "german", "spanish", "other", "own"],
   finance: ["emergency_fund", "big_purchase", "debt", "invest", "spend_less", "own"],
   work: ["job_search", "course", "books", "practice", "own"],
-  projects: ["launch", "finish", "regular", "own"],
+  projects: ["launch", "finish", "own"],
   skills: ["chess", "programming", "instrument", "drawing", "own"],
   health: ["training", "weight", "sleep", "walk", "sweets", "own"],
 } as const satisfies Record<DomainKey, readonly string[]>);
-/** Health allows up to three choices (each becomes a goal), every other sphere one. */
-export const ONBOARDING_CHOICE_LIMITS = Object.freeze({ languages: 1, finance: 1, work: 1, projects: 1, skills: 1, health: 3 } as const satisfies Record<DomainKey, number>);
+/** Finance and Health allow up to three choices; the other spheres allow one. */
+export const ONBOARDING_CHOICE_LIMITS = Object.freeze({ languages: 1, finance: 3, work: 1, projects: 1, skills: 1, health: 3 } as const satisfies Record<DomainKey, number>);
 /** «Свой вариант» becomes the goal title as written. */
 export const ONBOARDING_OWN_TITLE_MAX_LENGTH = 120;
 /** «Другой» language, written by the person. */
@@ -31,7 +31,7 @@ export const ONBOARDING_LANGUAGE_MAX_LENGTH = 40;
 export const ONBOARDING_NAME_MAX_LENGTH = 80;
 /** Goals added on the summary in spheres that were not chosen («+ Добавить цель в другой сфере»). */
 export const ONBOARDING_EXTRA_GOALS_MAX = 6;
-/** Every goal the wizard can propose: one per sphere, three in Health and the extra goals. */
+/** Every goal the wizard can propose, including goals added on the summary. */
 export const ONBOARDING_GOALS_MAX = Object.values(ONBOARDING_CHOICE_LIMITS).reduce((sum, limit) => sum + limit, 0) + ONBOARDING_EXTRA_GOALS_MAX;
 /** A number as typed in a draft; it is validated only when goals are built («3 000», «21,1»). */
 export const ONBOARDING_DRAFT_NUMBER_MAX_LENGTH = 40;
@@ -59,18 +59,21 @@ const unique = (values: readonly string[]) => new Set(values).size === values.le
 /**
  * One chosen option with what the person typed. A draft may be unfinished (empty or malformed numbers), so values are
  * plain strings here; the goal built from them passes the creation contract before anything is stored as a goal.
- * `subject` is the own title, the «Другой» language or a name inside a template title; `direction` and `unit` matter for
- * «Свой вариант» (and the currency for finance), `unit_label` for an own custom unit.
+ * `subject` holds the text for the selected template. Currency is picked per finance goal; the template determines
+ * which fields apply and supplies the goal kind, counting mode and any fixed values.
  */
 export const onboardingChoiceSchema = z.strictObject({
   option: z.string().min(1).max(32).regex(/^[a-z_]+$/),
-  subject: z.string().max(ONBOARDING_OWN_TITLE_MAX_LENGTH),
-  direction: goalDirectionSchema,
-  unit: goalUnitSchema,
-  unit_label: z.string().max(GOAL_UNIT_LABEL_MAX_LENGTH),
+  subject: z.string().max(GOAL_DESCRIPTION_MAX_LENGTH),
+  currency: z.enum(GOAL_CURRENCY_UNITS),
   baseline: z.string().max(ONBOARDING_DRAFT_NUMBER_MAX_LENGTH),
   target: z.string().max(ONBOARDING_DRAFT_NUMBER_MAX_LENGTH),
+  starts_at: goalInstantSchema.nullable(),
   due_at: goalInstantSchema.nullable(),
+}).superRefine(({ option, subject }, context) => {
+  if (option !== "books" && subject.length > ONBOARDING_OWN_TITLE_MAX_LENGTH) {
+    context.addIssue({ code: "custom", path: ["subject"], message: "The answer is too long." });
+  }
 });
 export type OnboardingChoice = z.infer<typeof onboardingChoiceSchema>;
 /** Answer of one sphere; a skipped question keeps its choices, so «Ответить сейчас» returns to them. */
@@ -83,8 +86,7 @@ export type OnboardingSphereAnswer = z.infer<typeof onboardingSphereAnswerSchema
 /**
  * The whole draft (`onboarding_state.answers`). Answers of a sphere that was deselected are kept, so going back and
  * choosing it again loses nothing; only chosen spheres produce goals. `unchecked` are proposed goals unticked on the
- * summary. Dates are read in the profile time zone. A draft stored before LFS-222 also had `rhythm` and `timezone`:
- * the server drops them when it reads the stored draft (`readStoredOnboardingAnswers`).
+ * summary. Dates are read in the profile time zone. Stored drafts from earlier catalog versions are not offered.
  */
 export const onboardingAnswersSchema = z.strictObject({
   step: onboardingStepSchema,

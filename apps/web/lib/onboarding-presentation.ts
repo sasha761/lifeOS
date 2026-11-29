@@ -1,4 +1,4 @@
-import { goalDecimalSchema, LANGUAGE_LEVELS } from "@lifeos/contracts";
+import { goalDecimalSchema, GOAL_PHASE_LABELS, LANGUAGE_LEVELS } from "@lifeos/contracts";
 import type { DomainKey, OnboardingAnswers, OnboardingState, OnboardingStep, UserPreferences } from "@lifeos/contracts";
 import { findOnboardingOption, LANGUAGE_LEVEL_UNIT_LABEL } from "@lifeos/domain/onboarding";
 import type { OnboardingIssueField, OnboardingProposal } from "@lifeos/domain/onboarding";
@@ -19,8 +19,6 @@ export function isSphereStep(step: OnboardingStep): step is DomainKey {
   return step !== "domains" && step !== "summary";
 }
 
-export const DIRECTION_LABELS = { increase: "Увеличить до значения", decrease: "Уменьшить до значения" } as const;
-const DIRECTION_SHORT = { increase: "Увеличить", decrease: "Уменьшить" } as const;
 export const GOAL_FORMS = ["цель", "цели", "целей"] as const;
 
 function number(value: string, locale: string): string {
@@ -29,43 +27,52 @@ function number(value: string, locale: string): string {
 }
 const level = (value: string) => /^[1-6]$/.test(value) ? LANGUAGE_LEVELS[Number(value) - 1]! : "—";
 
+type NumericDraft = Extract<OnboardingProposal["draft"], { kind: "numeric" }>;
+
 /** «500 → 3 000 $», «0 → 3 тренировок в неделю», «уровень A2 → B1 (2 → 3)»; a value not typed yet is «—». */
-export function proposalRange(draft: OnboardingProposal["draft"], locale: string): string {
+export function proposalRange(draft: NumericDraft, locale: string): string {
   if (draft.unit === "custom" && draft.unit_label === LANGUAGE_LEVEL_UNIT_LABEL) {
     return `уровень ${level(draft.baseline)} → ${level(draft.target)} (${draft.baseline || "—"} → ${draft.target || "—"})`;
   }
   const unit = goalUnitLabel(draft);
   return `${number(draft.baseline, locale)} → ${number(draft.target, locale)}${unit ? ` ${unit}` : ""}`;
 }
+export function proposalCounting(draft: OnboardingProposal["draft"], compact = false): string {
+  if (draft.kind === "unmeasured") return `Отметка «${GOAL_PHASE_LABELS.achieved}»`;
+  if (draft.measurement_mode === "current_value") return compact ? "Новое значение" : "Текущее значение — последняя отметка";
+  if (draft.direction === "decrease") return compact ? "Платежи" : "Платежи уменьшают долг";
+  return compact ? "Пополнения" : "Пополнения увеличивают накопления";
+}
 export function proposalDeadline(draft: OnboardingProposal["draft"], preferences: UserPreferences): string | null {
   return draft.due_at ? formatDate(new Date(draft.due_at), preferences) : null;
 }
-/** Summary line of mockup 27: «Увеличить · 500 → 3 000 $ · до 30.06.2027» or «· без срока». */
-export function proposalLine(proposal: OnboardingProposal, preferences: UserPreferences, { direction = true } = {}): string {
-  const deadline = proposalDeadline(proposal.draft, preferences);
-  return [direction ? DIRECTION_SHORT[proposal.draft.direction] : null, proposalRange(proposal.draft, preferences.locale),
-    deadline ? `до ${deadline}` : direction ? "без срока" : null].filter(Boolean).join(" · ");
+/** Summary line of mockup 41: counting mode, numeric range (where applicable) and dates. */
+export function proposalLine({ draft }: OnboardingProposal, preferences: UserPreferences): string {
+  const deadline = proposalDeadline(draft, preferences);
+  const start = draft.starts_at ? formatDate(new Date(draft.starts_at), preferences) : null;
+  const dates = start && deadline ? `${start} – ${deadline}` : start ? `с ${start}` : deadline ? `до ${deadline}` : "без срока";
+  const range = draft.kind === "numeric" ? proposalRange(draft, preferences.locale) : null;
+  return [proposalCounting(draft, true), range, dates].filter(Boolean).join(" · ");
 }
 
 /** Message next to the field a proposed goal needs fixed; the same rules as «Новая цель». */
 export function issueMessage(field: OnboardingIssueField, proposal: Pick<OnboardingProposal, "domainKey" | "option" | "draft">): string {
   const option = proposal.option ? findOnboardingOption(proposal.domainKey, proposal.option) : null;
-  const levels = option?.unit.kind === "level";
+  const levels = option?.kind === "numeric" && option.unit.kind === "level";
   switch (field) {
     case "subject":
       if (option?.key === "own") return "Напишите цель своими словами (до 120 символов).";
       if (option?.key === "other") return "Напишите, какой язык (до 40 символов).";
-      return `Не длиннее ${option?.subject?.maxLength ?? 80} символов.`;
-    case "unit": return "Выберите валюту: NOK или USD.";
-    case "unit_label": return "Укажите единицу (до 40 символов) или выберите частую.";
-    case "direction": return "Выберите, как считать прогресс.";
+      return option?.subject?.required ? "Заполните поле." : `Не длиннее ${option?.subject?.maxLength ?? 80} символов.`;
+    case "starts_at": return "Дата начала должна быть не позже даты окончания.";
     case "due_at": return "Проверьте дату срока.";
     case "baseline":
-      return levels ? "Выберите уровень сейчас." : proposal.draft.unit === "NOK" || proposal.draft.unit === "USD"
+      if (option?.kind === "numeric" && option.fixedTarget !== undefined) return "Укажите сумму долга больше нуля, до 2 знаков после запятой.";
+      return levels ? "Выберите уровень сейчас." : option?.kind === "numeric" && option.unit.kind === "currency"
         ? "Укажите сумму: неотрицательное число, до 2 знаков после запятой." : "Укажите неотрицательное число.";
     case "target":
       if (levels) return "Выберите уровень выше нынешнего.";
-      return proposal.draft.direction === "increase"
+      return proposal.draft.kind === "numeric" && proposal.draft.direction === "increase"
         ? "Цель должна быть больше значения «сейчас» и подходить единице."
         : "Цель должна быть меньше значения «сейчас» и подходить единице.";
   }

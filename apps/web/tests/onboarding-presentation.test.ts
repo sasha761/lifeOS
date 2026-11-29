@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { onboardingAnswersSchema } from "@lifeos/contracts";
 import { buildOnboardingGoals, newOnboardingChoice } from "@lifeos/domain/onboarding";
-import { currentOnboardingStep, deadlineDate, isSphereStep, issueMessage, onboardingSteps, proposalLine, proposalRange, setupStatus } from "../lib/onboarding-presentation.ts";
+import { currentOnboardingStep, deadlineDate, isSphereStep, issueMessage, onboardingSteps, proposalCounting, proposalLine, setupStatus } from "../lib/onboarding-presentation.ts";
 
 const preferences = { timezone: "Europe/Oslo", locale: "ru" };
 const base = { step: "domains", domains: ["languages", "finance"], spheres: {}, extra: [], unchecked: [] };
@@ -16,16 +16,20 @@ describe("onboarding wizard presentation (LFS-219)", () => {
     expect(currentOnboardingStep(onboardingAnswersSchema.parse({ ...base, step: "finance" }))).toBe("finance");
   });
 
-  it("shows a proposed goal as on mockups 25 and 27, with levels for a language and «—» for a value not typed yet", () => {
+  it("shows the way a goal is counted, language levels and «—» for a value not typed yet", () => {
     const answers = onboardingAnswersSchema.parse({ ...base, spheres: {
       languages: { skipped: false, choices: [{ ...newOnboardingChoice("languages", "norwegian"), baseline: "2", target: "3", due_at: "2027-05-31T21:59:59.999Z" }] },
-      finance: { skipped: false, choices: [{ ...newOnboardingChoice("finance", "emergency_fund"), unit: "USD", baseline: "500", target: "" }] },
+      finance: { skipped: false, choices: [
+        { ...newOnboardingChoice("finance", "emergency_fund"), currency: "USD", baseline: "500", target: "" },
+        { ...newOnboardingChoice("finance", "debt"), baseline: "350" },
+        { ...newOnboardingChoice("finance", "own"), subject: "Разобраться с бюджетом" },
+      ] },
     } });
-    const [language, money] = buildOnboardingGoals(answers);
-    expect(proposalRange(language!.draft, "ru")).toBe("уровень A2 → B1 (2 → 3)");
-    expect(proposalLine(language!, preferences)).toBe("Увеличить · уровень A2 → B1 (2 → 3) · до 31.05.2027");
-    expect(proposalLine(money!, preferences)).toBe("Увеличить · 500 → — $ · без срока");
-    expect(proposalLine(money!, preferences, { direction: false })).toBe("500 → — $");
+    const [language, money, debt, own] = buildOnboardingGoals(answers);
+    expect(proposalLine(language!, preferences)).toBe("Новое значение · уровень A2 → B1 (2 → 3) · до 31.05.2027");
+    expect(proposalLine(money!, preferences)).toBe("Пополнения · 500 → — $ · без срока");
+    expect(proposalCounting(debt!.draft)).toBe("Платежи уменьшают долг");
+    expect(proposalLine(own!, preferences)).toBe("Отметка «Достигнута» · без срока");
     expect(issueMessage("target", money!)).toMatch(/больше/);
   });
 
