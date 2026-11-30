@@ -4,16 +4,13 @@ import { useState } from "react";
 import type { FormEvent, Ref } from "react";
 import { Check } from "lucide-react";
 import { cn } from "cn";
-import { createNumericGoalInputSchema, DOMAIN_KEYS, ONBOARDING_EXTRA_GOALS_MAX } from "@lifeos/contracts";
-import type { CreateNumericGoalInput, DomainKey, OnboardingAnswers, OnboardingChoice, UserPreferences } from "@lifeos/contracts";
+import { DOMAIN_KEYS, ONBOARDING_EXTRA_GOALS_MAX } from "@lifeos/contracts";
+import type { DomainKey, OnboardingAnswers, OnboardingChoice, UserPreferences } from "@lifeos/contracts";
 import { buildOnboardingGoals } from "@lifeos/domain/onboarding";
 import type { OnboardingProposal } from "@lifeos/domain/onboarding";
 import { plural } from "../../lib/dashboard-presentation.ts";
-import { goalFormInput } from "../../lib/goal-form-input.ts";
-import type { GoalFieldErrors } from "../../lib/goal-form-input.ts";
 import { GOAL_FORMS, issueMessage, proposalLine } from "../../lib/onboarding-presentation.ts";
 import { focusFirstInvalid } from "../auth/form-parts.tsx";
-import { GoalFields } from "../goals/goal-form.tsx";
 import { Modal } from "../goals/shared.tsx";
 import { DomainIcon } from "../ui/domain-icon.tsx";
 import { StatusChip } from "../ui/status-chip.tsx";
@@ -145,33 +142,6 @@ export function EditChoiceDialog({ answers, domainKey, choice, preferences, time
       <div className="flex flex-wrap justify-end gap-2.5">
         <button type="button" onClick={close} className="action-link-secondary action-compact">Отмена</button>
         <button type="submit" className="action-link action-compact">Готово</button>
-      </div>
-    </form>
-  </Modal>;
-}
-
-/**
- * «+ Добавить цель в другой сфере»: the fields of «Новая цель» (mockup 10) for a sphere that was not chosen. The goal is
- * added to the summary list and created with the others by «Создать N целей» (owner decision 2026-11-20).
- */
-export function ExtraGoalDialog({ domains, preferences, close, add }: { domains: { key: DomainKey; label: string }[]; preferences: UserPreferences; close(): void; add(goal: CreateNumericGoalInput): void }) {
-  const [errors, setErrors] = useState<GoalFieldErrors>({});
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const result = goalFormInput(new FormData(form), preferences.timezone);
-    if (result.errors) { setErrors(result.errors); focusFirstInvalid(form); return; }
-    // goalFormInput without `editing` validates by the creation contract; the parse narrows the type.
-    const goal = createNumericGoalInputSchema.safeParse(result.data);
-    if (goal.success) add(goal.data);
-  }
-  return <Modal title="Цель в другой сфере" close={close}>
-    <form onSubmit={submit} noValidate className="grid gap-3.5">
-      <GoalFields domainKey={domains[0]?.key} domains={domains} preferences={preferences} errors={errors} />
-      <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
-        <p className="mr-auto basis-60 text-xs leading-5 text-muted-foreground">Цель создастся вместе с остальными по кнопке «Создать».</p>
-        <button type="button" onClick={close} className="action-link-secondary action-compact">Отмена</button>
-        <button type="submit" className="action-link action-compact">Добавить в список</button>
       </div>
     </form>
   </Modal>;

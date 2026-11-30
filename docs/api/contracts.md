@@ -253,8 +253,8 @@ starts_at?, due_at? }` без единицы и чисел (лишнее пол�
 если заданы обе даты, `starts_at ≤ due_at`, иначе VALIDATION_ERROR (и при правке одной даты против сохранённой
 другой). `Goal` добавляет `kind`, `phase` (`planned | in_progress | paused | achieved`), `phase_changed_at`,
 `starts_at`; у цели без измерений `unit`, `unit_label`, `baseline`, `target`, `direction` — `null`. Определение
-у цели без измерений не правится — CONFLICT. Мастер, пример и «Новая цель» пользуются
-`createNumericGoalInputSchema`.
+у цели без измерений не правится — CONFLICT. Мастера используют каталог v2 и общий контракт создания.
+Набор примера использует числовой вариант контракта.
 
 **LFS-226 ([ADR-013](../adr/013-goal-kinds-phases.md#дополнение-lfs-226--2026-11-25)).** Числовая цель
 принимает и возвращает `measurement_mode`: `current_value` по умолчанию, `contributions` для взносов.
@@ -340,6 +340,7 @@ headers. Неподдерживаемый метод обрабатываетс�
 |---|---|
 | `GET /api/v1/goals` | optional query limit/cursor/domain_key/status; `GoalsPage { items: GoalDetails[], nextCursor }` |
 | `POST /api/v1/goals` | CreateGoalInput; `GoalDetails` |
+| `POST /api/v1/goals/batch` (LFS-228) | `CreateGoalBatchInput { domain_key, choices }`; `GoalBatchResult { goal_ids: UUID[] }` |
 | `GET /api/v1/goals/:goalId` | `GoalDetails { goal: Goal, progress: GoalProgress }` |
 | `PATCH /api/v1/goals/:goalId` | UpdateGoalInput (metadata, в том числе `starts_at`, определение целиком из LFS-217 и/или `measurement_mode` из LFS-226) **либо** `{status:"archived"}` **либо** `{phase}` (LFS-225: смена статуса, тот же статус — без изменений, архивная цель — 409); `GoalDetails` |
 | `DELETE /api/v1/goals/:goalId` (LFS-216) | без body; `GoalDeletion { id, user_id, deleted:true }` |
@@ -363,6 +364,15 @@ Body/headers/query не определяют владельца; source кома
 определение у цели с измерениями — 409 (LFS-217). Архив
 терминальный и читаемый, свежие команды редактирования/измерений — 409.
 Активную и архивную цель владелец может удалить навсегда отдельным DELETE.
+
+**Мастер новой цели (LFS-228).** `choices` — ответы `OnboardingChoice` одной сферы. Допускаются от одного до трёх
+вариантов в Финансах и Здоровье, по одному в остальных сферах. Ключи вариантов уникальны. Сервер собирает цели по
+каталогу v2, проверяет все ответы и только затем сохраняет цели `origin = manual`, события `goal.created` и
+квитанцию одной транзакцией. Ошибка шаблона даёт 400 с ключом предложения в `errors[0].field`, например `finance.debt`.
+В ответе идентификаторы идут в порядке отправленных ответов. Повтор с прежним ключом и ответами возвращает те же
+идентификаторы, в том числе после удаления одной из целей. Отпечаток строится по разобранным ответам и учитывает
+порядок вариантов и запись чисел в строках. Ключ находится в общем пространстве команд целей, измерений,
+онбординга и примера. Изменения профиля и стартовые измерения этой командой не создаются.
 
 **Повторы.** Namespace `(user_id,key)` общий для goal и measurement команд.
 Один нормализованный запрос даёт один эффект/audit/receipt, включая concurrent
@@ -559,7 +569,7 @@ Origin публичного URL (403), обязательный `Idempotency-Key
 - `step` — `domains` | ключ выбранной сферы | `summary`;
 - `domains` — ключи реестра без повторов в его порядке («сферы в фокусе»);
 - `spheres` — `{ <sphere>: { skipped, choices[] } }`;
-- `extra` — до 6 целей «+ Добавить цель в другой сфере» в формате `CreateNumericGoalInput`;
+- `extra` — до 6 целей «+ Добавить цель в другой сфере» в формате `CreateGoalInput`. Мастер LFS-228 добавляет их в итог, поэтому они создаются вместе с остальными целями на `complete`;
 - `unchecked` — ключи снятых галочек.
 
 Даты начала и срока в ответах — моменты UTC; мастер показывает их в часовом поясе профиля.

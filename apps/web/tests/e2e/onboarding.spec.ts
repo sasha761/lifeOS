@@ -127,26 +127,28 @@ test("onboarding catalog v2: finance, text goals, a skip, save and resume, and m
   await expect(edit).toHaveCount(0);
   await expect(page.getByTestId("onboarding-summary-finance.emergency_fund")).toContainText(/70[\s,.]000 NOK/);
   await page.getByRole("button", { name: "+ Добавить цель в другой сфере", exact: true }).click();
-  const extra = page.getByRole("dialog", { name: "Цель в другой сфере" });
-  await extra.getByRole("radio", { name: "Языки", exact: true }).check();
-  await extra.getByLabel("Название", { exact: true }).fill("Отклики на вакансии");
-  await extra.getByLabel("Единица", { exact: true }).selectOption("count");
-  await extra.getByLabel("Цель", { exact: true }).fill("10");
+  const extra = page.getByRole("dialog", { name: "Новая цель" });
+  await expect(extra.getByRole("navigation", { name: "Шаги создания цели" }).getByRole("listitem")).toHaveCount(3);
+  await extra.getByRole("radio", { name: "Свой вариант", exact: true }).check();
+  await extra.getByTestId("goal-wizard-next").click();
+  await extra.getByLabel("Название цели", { exact: true }).fill("Перевести любимую песню");
+  await extra.getByTestId("goal-wizard-next").click();
   await extra.getByRole("button", { name: "Добавить в список", exact: true }).click();
   await expect(extra).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Создать 7 целей", exact: true })).toBeVisible();
-  await goals.getByRole("button", { name: "Убрать цель «Отклики на вакансии»", exact: true }).click();
-  await page.getByRole("button", { name: "Создать 6 целей", exact: true }).click();
+  await expect(goals.getByRole("checkbox", { name: "Создать цель «Перевести любимую песню»", exact: true })).toBeChecked();
+  expect((await (await page.request.get("/api/v1/goals")).json() as { data: { items: unknown[] } }).data.items).toHaveLength(0);
+  await page.getByRole("button", { name: "Создать 7 целей", exact: true }).click();
 
   // Dashboard: the chosen spheres first, in registry order.
   await expect(page).toHaveURL(/\/dashboard$/);
-  await expect(page.getByTestId("dashboard-summary")).toContainText("6 активных целей в 4 сферах");
+  await expect(page.getByTestId("dashboard-summary")).toContainText("7 активных целей в 5 сферах");
   const order = await page.locator("[data-testid^=dashboard-domain-]").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-testid")));
   expect(order.slice(0, 6)).toEqual(["finance", "work", "projects", "skills", "health", "languages"].map((key) => `dashboard-domain-${key}`));
   await expect(page.getByTestId("dashboard-domain-finance")).toContainText("Недостаточно данных");
   const created = await (await page.request.get("/api/v1/goals")).json() as { data: { items: { goal: { origin: string; kind: string; measurement_mode: string | null }; progress: { current: string | null } }[] } };
-  expect(created.data.items).toHaveLength(6);
-  expect(created.data.items.filter(({ goal }) => goal.kind === "unmeasured")).toHaveLength(3);
+  expect(created.data.items).toHaveLength(7);
+  expect(created.data.items.filter(({ goal }) => goal.kind === "unmeasured")).toHaveLength(4);
   expect(created.data.items.filter(({ goal }) => goal.measurement_mode === "contributions")).toHaveLength(2);
   expect(created.data.items.every(({ goal, progress }) => goal.origin === "onboarding" && progress.current === null)).toBe(true);
   await noOverflow(page);

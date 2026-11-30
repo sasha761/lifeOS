@@ -22,21 +22,21 @@ describe("goal form boundary and exact presentation", () => {
   });
   it("keeps a stored deadline whose date is unchanged and moves an edited one to the end of the new day", () => {
     const original = "2026-12-01T09:30:00.000Z";
-    const edit = (due_at: string) => goalFormInput(values({ title: definition.title, due_at, due_at_original: original }), preferences.timezone, true).data?.due_at;
+    const edit = (due_at: string) => goalFormInput(values({ title: definition.title, due_at, due_at_original: original }), preferences.timezone).data?.due_at;
     expect(edit("2026-12-01")).toBe(original);
     expect(edit("2026-12-02")).toBe("2026-12-02T22:59:59.999Z");
     expect(edit("")).toBeNull();
     expect(goalFormInput(values({ ...definition, due_at: "2026-13-01" }), preferences.timezone).errors).toHaveProperty("due_at");
   });
-  it.each([{ target: "0" }, { target: "1.001" }, { baseline: "-1" }, { target: "1e5" }, { unit: "custom" }, { domain_key: "" }, { title: " " }])(
+  it.each([{ target: "0" }, { target: "1.001" }, { baseline: "-1" }, { target: "1e5" }, { unit: "custom" }, { title: " " }])(
     "returns field errors before sending invalid goal %j", (change) => { expect(goalFormInput(values({ ...definition, ...change }), "UTC").errors).toBeTruthy(); },
   );
   it("sends a definition on edit only when the form shows it (LFS-217) and explicitly clears the due date", () => {
     const shown = { title: definition.title, baseline: definition.baseline, target: definition.target, unit: definition.unit, direction: definition.direction };
-    expect(goalFormInput(values({ title: definition.title, description: " Changed " }), "UTC", true).data).toEqual({ title: definition.title, description: "Changed", due_at: null });
-    expect(goalFormInput(values({ ...shown, baseline: "1000,5" }), "UTC", true).data)
+    expect(goalFormInput(values({ title: definition.title, description: " Changed " }), "UTC").data).toEqual({ title: definition.title, description: "Changed", due_at: null });
+    expect(goalFormInput(values({ ...shown, baseline: "1000,5" }), "UTC").data)
       .toEqual({ title: definition.title, description: null, due_at: null, unit: "NOK", unit_label: null, baseline: "1000.5", target: "50000", direction: "increase" });
-    expect(goalFormInput(values({ ...shown, target: "0" }), "UTC", true).errors).toHaveProperty("target");
+    expect(goalFormInput(values({ ...shown, target: "0" }), "UTC").errors).toHaveProperty("target");
   });
   it("keeps manual measurement values exact and normalizes account-local time", () => {
     expect(measurementFormInput(values({ value: "9007199254740993,01", measured_at: "2026-01-02T10:00", note: " Note " }), preferences.timezone).data)
@@ -49,7 +49,9 @@ describe("goal form boundary and exact presentation", () => {
     expect(formatGoalValue("0.00000001", { unit: "custom", unit_label: "км" }, "en-GB")).toBe("0.00000001 км");
   });
   it("renders labeled decimal text fields, timezone hints and accessible field errors", () => {
-    const html = renderToStaticMarkup(createElement(GoalFields, { domains: [{ key: "finance", label: "Финансы" }], preferences, errors: { target: "Проверьте цель" } }));
+    const goal = goalSchema.parse({ ...definition, id: "4fe63a56-7a7f-4905-bdc3-c9dff1d439dc", user_id: "owner", status: "active",
+      created_at: "2026-11-16T10:00:00.000Z", updated_at: "2026-11-16T10:00:00.000Z" });
+    const html = renderToStaticMarkup(createElement(GoalFields, { initial: goal, definitionEditable: true, preferences, errors: { target: "Проверьте цель" } }));
     expect(html).toContain('type="text"'); expect(html).toContain('inputMode="decimal"');
     expect(html).toContain('aria-describedby="target-error"'); expect(html).toContain('aria-invalid="true"');
     expect(html).toContain('for="target"'); expect(html).toContain("Europe/Oslo"); expect(html).not.toContain('type="number"');
@@ -57,7 +59,7 @@ describe("goal form boundary and exact presentation", () => {
   it("labels the deadline optional and shows the definition on edit only while the goal has no measurements", () => {
     const goal = goalSchema.parse({ ...definition, id: "4fe63a56-7a7f-4905-bdc3-c9dff1d439dc", user_id: "owner", status: "active",
       created_at: "2026-11-16T10:00:00.000Z", updated_at: "2026-11-16T10:00:00.000Z" });
-    const render = (definitionEditable: boolean) => renderToStaticMarkup(createElement(GoalFields, { initial: goal, definitionEditable, domains: [], preferences, errors: {} }));
+    const render = (definitionEditable: boolean) => renderToStaticMarkup(createElement(GoalFields, { initial: goal, definitionEditable, preferences, errors: {} }));
     expect(render(true)).toContain('id="unit"'); expect(render(true)).toContain('value="50000"'); expect(render(true)).toContain("Срок · необязательно");
     expect(render(false)).not.toContain('id="unit"'); expect(render(false)).not.toContain('id="baseline"');
     expect(render(false)).toContain("Старт и цель фиксируются после первого измерения"); expect(render(false)).toContain("Срок · необязательно");
@@ -93,14 +95,14 @@ describe("example goals in the forms (LFS-218)", () => {
     baseline: "0", target: "5000", direction: "increase", status: "active", origin: "starter", created_at: "2026-11-18T19:40:00.000Z", updated_at: "2026-11-18T19:40:00.000Z" });
   const preferences = { timezone: "Europe/Oslo", locale: "ru" };
   it("offers USD and warns that a new definition removes the example value", () => {
-    const html = renderToStaticMarkup(createElement(GoalFields, { initial: goal, definitionEditable: true, replacesExample: true, domains: [], preferences, errors: {} }));
+    const html = renderToStaticMarkup(createElement(GoalFields, { initial: goal, definitionEditable: true, replacesExample: true, preferences, errors: {} }));
     expect(html).toContain('<option value="USD" selected="">USD ($)</option>');
     expect(html).toContain("примерное измерение удалится");
-    expect(renderToStaticMarkup(createElement(GoalFields, { initial: goal, definitionEditable: true, domains: [], preferences, errors: {} }))).not.toContain("примерное измерение удалится");
+    expect(renderToStaticMarkup(createElement(GoalFields, { initial: goal, definitionEditable: true, preferences, errors: {} }))).not.toContain("примерное измерение удалится");
   });
   it("keeps dollars to two decimal places before sending", () => {
     const definition = { title: goal.title, baseline: "0", target: "5000,25", unit: "USD", direction: "increase" };
-    expect(goalFormInput(values(definition), "UTC", true).data).toMatchObject({ unit: "USD", target: "5000.25" });
-    expect(goalFormInput(values({ ...definition, target: "5000,255" }), "UTC", true).errors).toHaveProperty("target");
+    expect(goalFormInput(values(definition), "UTC").data).toMatchObject({ unit: "USD", target: "5000.25" });
+    expect(goalFormInput(values({ ...definition, target: "5000,255" }), "UTC").errors).toHaveProperty("target");
   });
 });

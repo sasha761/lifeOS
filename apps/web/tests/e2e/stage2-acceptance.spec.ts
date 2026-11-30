@@ -126,12 +126,20 @@ test("a manual goal can be created in each of the six spheres and lands in its c
   const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
   await login(page);
   const titles = SPHERES.map(([, label]) => `${label}: ручная цель · ${testInfo.project.name}`);
-  for (const [index, [, label]] of SPHERES.entries()) await create(page, titles[index]!, "0", "10", { domain: label });
+  for (const [index, [key]] of SPHERES.entries()) {
+    await page.goto(`/goals/new?domain_key=${key}`);
+    await page.getByRole(key === "finance" || key === "health" ? "checkbox" : "radio", { name: /^Свой вариант/ }).check();
+    await page.getByTestId("goal-wizard-next").click();
+    await page.getByLabel("Название цели", { exact: true }).fill(titles[index]!);
+    await page.getByTestId("goal-wizard-next").click();
+    await page.getByRole("button", { name: "Создать цель", exact: true }).click();
+    await expect(page.getByRole("heading", { name: titles[index]!, exact: true })).toBeVisible();
+  }
   await page.goto("/dashboard");
   await expect(page.getByTestId(/^dashboard-domain-/)).toHaveCount(6);
   for (const [index, [key]] of SPHERES.entries()) {
     const item = dashboardGoal(page, key, titles[index]!);
-    await expect(item).toContainText("Недостаточно данных");
+    await expect(item).toContainText("В процессе");
     await expect(item.getByTestId("dashboard-goal-percent")).toHaveCount(0);
     await expect(item.getByRole("progressbar")).toHaveCount(0);
   }

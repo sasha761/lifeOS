@@ -56,6 +56,7 @@ function memory() {
   const events = { append: vi.fn<ActivityEventWriter["append"]>(async (event) => { activityEventDraftSchema.parse(event); }) };
   const measurements = { removeExamples: vi.fn(async () => []) };
   const unit: GoalsUnitOfWork = { goals: repository,
+    runBatch: async (_actor, _command, operation) => ({ kind: "success", result: await operation({ goals: repository, events }) }),
     runDeletion: async (_actor, _command, operation) => ({ kind: "success", result: await operation(repository) }),
     run: async (_actor, command, operation) => { commands.push(command); return { kind: "success", goal: await operation({ goals: repository, measurements, events }) }; } };
   return { rows, commands, repository, events, service: createGoalsService(unit) };

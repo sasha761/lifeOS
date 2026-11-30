@@ -1,5 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { goalDetailsResponseSchema } from "@lifeos/contracts";
+import type { DomainKey } from "@lifeos/contracts";
 import { GOALS_VIEW_COOKIE } from "../../lib/goals-view.ts";
 
 export async function login(page: Page, user = "OWNER", { rememberList = true } = {}) {
@@ -22,18 +25,21 @@ export async function signInWithForm(page: Page) {
   await page.getByLabel("Пароль", { exact: true }).fill(process.env.LFS209_E2E_OWNER_PASSWORD!);
   await page.getByRole("button", { name: "Войти", exact: true }).click();
 }
+const domains: Readonly<Partial<Record<string, DomainKey>>> = {
+  Языки: "languages", Финансы: "finance", Работа: "work", Проекты: "projects", Навыки: "skills", Здоровье: "health",
+};
+/** Explicit numeric definitions for tests of progress, measurements and editing. */
 export async function create(page: Page, title: string, baseline = "0", target = "50000", { domain = "Финансы", decrease = false, contributions = false } = {}) {
-  await page.goto("/goals/new");
-  await page.getByRole("radio", { name: domain, exact: true }).check();
-  await page.getByLabel("Название", { exact: true }).fill(title);
-  if (decrease) await page.getByRole("radio", { name: "Уменьшить до значения", exact: true }).check();
-  if (contributions) await page.getByRole("radio", { name: "Взносы", exact: true }).check();
-  await page.getByLabel("Старт", { exact: true }).fill(baseline);
-  await page.getByLabel("Цель", { exact: true }).fill(target);
-  await page.getByRole("button", { name: "Создать цель", exact: true }).click();
+  const response = await page.request.post("/api/v1/goals", { headers: { "idempotency-key": randomUUID() },
+    data: { title, domain_key: domains[domain], unit: "NOK", baseline, target, direction: decrease ? "decrease" : "increase",
+      measurement_mode: contributions ? "contributions" : "current_value" } });
+  expect(response.status()).toBe(200);
+  const id = goalDetailsResponseSchema.parse(await response.json()).data!.goal.id;
+  const path = `/goals/${id}`;
+  await page.goto(path);
   await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
   await expect(page.getByText("Недостаточно данных", { exact: true })).toBeVisible();
-  return new URL(page.url()).pathname;
+  return path;
 }
 /** `measuredAt` is a `datetime-local` value in the owner's time zone; without it the dialog keeps «now». */
 export async function add(page: Page, value: string, note = "Браузерное измерение", measuredAt?: string) {

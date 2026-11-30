@@ -4,8 +4,16 @@ import type { Actor } from "@lifeos/domain";
 import type { LifeosTransaction } from "./client.ts";
 import { ownedBy } from "./ownership.ts";
 import { goalDeletionReceipts } from "./schema/goal-deletion-receipts.ts";
+import { goalBatchReceipts } from "./schema/goal-batch-receipts.ts";
 import { onboardingReceipts } from "./schema/onboarding.ts";
 import { starterPackReceipts } from "./schema/starter-pack-receipts.ts";
+
+/** Batch creation also reserves its key for the owner across goal commands. */
+export async function findGoalBatchReceipt(transaction: LifeosTransaction, actor: Actor, key: string) {
+  const [receipt] = await transaction.select().from(goalBatchReceipts)
+    .where(ownedBy(goalBatchReceipts.userId, actor, eq(goalBatchReceipts.idempotencyKey, key))).limit(1);
+  return receipt;
+}
 
 /** Called while holding the shared owner/key advisory lock, including by legacy goal/measurement commands. */
 export async function findGoalDeletionReceipt(transaction: LifeosTransaction, actor: Actor, key: string) {

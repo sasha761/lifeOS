@@ -1,4 +1,4 @@
-import { createGoalMeasurementInputSchema, createNumericGoalInputSchema, updateGoalInputSchema, updateGoalMeasurementInputSchema } from "@lifeos/contracts";
+import { createGoalMeasurementInputSchema, updateGoalInputSchema, updateGoalMeasurementInputSchema } from "@lifeos/contracts";
 import type { z } from "zod";
 import { endOfLocalDay, instantToLocalDate, resolveGoalTime, startOfLocalDay } from "./goal-time.ts";
 
@@ -34,10 +34,9 @@ function dayValue(values: FormData, name: "starts_at" | "due_at", timeZone: stri
   if (original && instantToLocalDate(original, timeZone) === date) return original;
   return name === "starts_at" ? startOfLocalDay(date, timeZone) : endOfLocalDay(date, timeZone);
 }
-export function goalFormInput(values: FormData, timeZone: string, editing = false) {
+export function goalFormInput(values: FormData, timeZone: string) {
   const dates: { starts_at?: string | null; due_at: string | null } = { due_at: null };
   for (const name of ["starts_at", "due_at"] as const) {
-    // «Новая цель» has no start field yet (LFS-228): then the start is not sent at all.
     if (name === "starts_at" && !values.has("starts_at")) continue;
     try { dates[name] = dayValue(values, name, timeZone); }
     catch (error) { return { data: null, errors: { [name]: (error as Error).message } } as const; }
@@ -47,8 +46,7 @@ export function goalFormInput(values: FormData, timeZone: string, editing = fals
   const definition = () => ({ baseline: decimal(text(values, "baseline")), target: decimal(text(values, "target")), unit: text(values, "unit"),
     unit_label: text(values, "unit") === "custom" ? nullable(text(values, "unit_label")) : null, direction: text(values, "direction") });
   // An edit carries the definition only when the form shows it, i.e. while the goal has no measurements (LFS-217).
-  if (editing) return validate(updateGoalInputSchema, values.has("unit") ? { ...metadata, ...definition() } : metadata);
-  return validate(createNumericGoalInputSchema, { ...metadata, domain_key: text(values, "domain_key"), ...definition() });
+  return validate(updateGoalInputSchema, values.has("unit") ? { ...metadata, ...definition() } : metadata);
 }
 export function measurementFormInput(values: FormData, timeZone: string, editing = false) {
   let measured_at: string | null;

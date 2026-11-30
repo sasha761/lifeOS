@@ -91,13 +91,14 @@ describe("journal and dates (LFS-225)", () => {
   });
   it("sends the start of an edit and rejects a start after the deadline", () => {
     const form = (values: Record<string, string>) => { const data = new FormData(); for (const [key, value] of Object.entries(values)) data.set(key, value); return data; };
-    expect(goalFormInput(form({ title: "Работа", starts_at: "2026-11-01", due_at: "2027-03-31" }), "Europe/Oslo", true).data)
+    expect(goalFormInput(form({ title: "Работа", starts_at: "2026-11-01", due_at: "2027-03-31" }), "Europe/Oslo").data)
       .toMatchObject({ starts_at: "2026-10-31T23:00:00.000Z", due_at: "2027-03-31T21:59:59.999Z" });
-    expect(goalFormInput(form({ title: "Работа", starts_at: "", due_at: "" }), "Europe/Oslo", true).data).toMatchObject({ starts_at: null, due_at: null });
-    expect(goalFormInput(form({ title: "Работа", starts_at: "2027-04-01", due_at: "2027-03-31" }), "Europe/Oslo", true).errors)
+    expect(goalFormInput(form({ title: "Работа", starts_at: "", due_at: "" }), "Europe/Oslo").data).toMatchObject({ starts_at: null, due_at: null });
+    expect(goalFormInput(form({ title: "Работа", starts_at: "2027-04-01", due_at: "2027-03-31" }), "Europe/Oslo").errors)
       .toEqual({ starts_at: "Дата начала не может быть позже срока." });
-    // «Новая цель» has no start field yet (LFS-228): the start is not sent.
-    expect(goalFormInput(form({ title: "Подушка", domain_key: "finance", unit: "NOK", baseline: "0", target: "10", direction: "increase" }), "Europe/Oslo").data)
-      .toMatchObject({ kind: "numeric", starts_at: null });
+    // A form that does not carry a start does not overwrite a stored start.
+    const edit = goalFormInput(form({ title: "Подушка", unit: "NOK", baseline: "0", target: "10", direction: "increase" }), "Europe/Oslo").data;
+    expect(edit).toMatchObject({ unit: "NOK", target: "10" });
+    expect(edit).not.toHaveProperty("starts_at");
   });
 });

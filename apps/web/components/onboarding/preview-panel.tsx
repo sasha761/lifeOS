@@ -13,8 +13,8 @@ import { DomainIcon } from "../ui/domain-icon.tsx";
 import { Cap, KeyValue, TickBox } from "./controls.tsx";
 
 /** One proposed goal as it will be created: title, counting mode, relevant values and dates. */
-function ProposalPreview({ proposal, preferences, openedAt, active, isNew, explain }: {
-  proposal: OnboardingProposal; preferences: UserPreferences; openedAt: string; active: boolean; isNew: boolean; explain: boolean;
+export function ProposalPreview({ proposal, preferences, openedAt, active = false, isNew = true, explain = false }: {
+  proposal: OnboardingProposal; preferences: UserPreferences; openedAt?: string; active?: boolean; isNew?: boolean; explain?: boolean;
 }) {
   const { draft } = proposal;
   const deadline = proposalDeadline(draft, preferences);
@@ -33,7 +33,7 @@ function ProposalPreview({ proposal, preferences, openedAt, active, isNew, expla
     </dl>
     {explain && (draft.kind === "unmeasured"
       ? <div className="flex flex-wrap items-center gap-1.5 text-[11px] leading-4 text-muted-foreground">
-        <GoalStatusChip goal={{ status: "active", phase: draft.starts_at && draft.starts_at > openedAt ? "planned" : "in_progress" }} />
+        <GoalStatusChip goal={{ status: "active", phase: draft.starts_at && openedAt && draft.starts_at > openedAt ? "planned" : "in_progress" }} />
         <span>→ «{GOAL_PHASE_LABELS.achieved}», когда отметите</span>
       </div>
       : !contribution && <p className="text-[11px] leading-4 text-muted-foreground">Прогресс появится после первого измерения. До него на карточке будет «Недостаточно данных».</p>)}

@@ -56,14 +56,14 @@ test("goals list and the chosen goal sit side by side; choosing keeps the list, 
 
 test("the deadline is a date: stored as the end of that day and kept when only the title changes", async ({ page }, testInfo) => {
   await login(page);
-  const title = `Срок датой · ${testInfo.project.name}`;
-  await page.goto("/goals/new");
-  await page.getByRole("radio", { name: "Навыки", exact: true }).check();
-  await page.getByLabel("Название", { exact: true }).fill(title);
-  await page.getByLabel("Цель", { exact: true }).fill("10");
-  await page.getByLabel("Срок · необязательно", { exact: true }).fill("2027-01-15");
-  await page.getByRole("button", { name: "Добавить описание" }).click();
-  await expect(page.getByLabel("Описание (необязательно)")).toBeFocused();
+  const subject = `Срок датой · ${testInfo.project.name}`;
+  const title = `Пройти курс: ${subject}`;
+  await page.goto("/goals/new?domain_key=work");
+  await page.getByRole("radio", { name: /^Пройти курс или сертификат/ }).check();
+  await page.getByTestId("goal-wizard-next").click();
+  await page.getByLabel(/^Чему хотите научиться/).fill(subject);
+  await page.getByLabel(/^Дата окончания/).fill("2027-01-15");
+  await page.getByTestId("goal-wizard-next").click();
   await page.getByRole("button", { name: "Создать цель", exact: true }).click();
   await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
   const path = new URL(page.url()).pathname;

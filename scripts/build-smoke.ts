@@ -119,7 +119,7 @@ async function main(): Promise<void> {
     }
     stage = "production goals and dashboard API auth guards";
     const resourceId = "4fe63a56-7a7f-4905-bdc3-c9dff1d439dc";
-    for (const [method, path] of [["GET", "/api/v1/goals"], ["POST", "/api/v1/goals"],
+    for (const [method, path] of [["GET", "/api/v1/goals"], ["POST", "/api/v1/goals"], ["POST", "/api/v1/goals/batch"],
       ["GET", `/api/v1/goals/${resourceId}`], ["PATCH", `/api/v1/goals/${resourceId}`],
       ["GET", `/api/v1/goals/${resourceId}/measurements`], ["POST", `/api/v1/goals/${resourceId}/measurements`],
       ["PATCH", `/api/v1/goal-measurements/${resourceId}`], ["DELETE", `/api/v1/goal-measurements/${resourceId}`],
