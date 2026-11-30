@@ -79,7 +79,7 @@ test("create, measure 24%, edit, cancel/delete, metadata and archive keep histor
   expect(errors).toEqual([]);
 });
 
-test("«Новая цель» opens as a dialog over the current page, closes back to it and creates the goal (LFS-212)", async ({ page }, testInfo) => {
+test("wizard from a sphere starts with its question, restores focus and creates a goal from own words", async ({ page }, testInfo) => {
   const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
   await login(page); await page.goto("/domains/finance");
   const open = page.getByRole("link", { name: "Цель в сфере", exact: true });
@@ -88,7 +88,8 @@ test("«Новая цель» opens as a dialog over the current page, closes ba
   await expect(dialog).toBeVisible();
   await expect(page).toHaveURL(/\/goals\/new\?domain_key=finance$/);
   await expect(page.locator("main h1")).toHaveText("Финансы");
-  await expect(dialog.getByRole("radio", { name: "Финансы", exact: true })).toBeChecked();
+  await expect(dialog.getByRole("navigation", { name: "Шаги создания цели" }).getByRole("listitem")).toHaveCount(3);
+  await expect(dialog.getByRole("heading", { name: /Какая у вас финансовая цель/ })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("new-goal-dialog.png") });
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
@@ -96,8 +97,11 @@ test("«Новая цель» opens as a dialog over the current page, closes ba
   await expect(open).toBeFocused();
   await open.click();
   const title = `Диалог новой цели · ${testInfo.project.name}`;
-  await dialog.getByLabel("Название", { exact: true }).fill(title);
-  await dialog.getByLabel("Цель", { exact: true }).fill("1000");
+  await dialog.getByRole("checkbox", { name: /^Свой вариант/ }).check();
+  await dialog.getByTestId("goal-wizard-next").click();
+  await dialog.getByLabel("Название цели", { exact: true }).fill(title);
+  await dialog.getByTestId("goal-wizard-next").click();
+  await expect(dialog).toContainText("Отметка «Достигнута»");
   await dialog.getByRole("button", { name: "Создать цель", exact: true }).click();
   await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
   await expect(page).toHaveURL(/\/goals\/[0-9a-f-]{36}$/);
@@ -106,13 +110,8 @@ test("«Новая цель» opens as a dialog over the current page, closes ba
   expect(errors).toEqual([]);
 });
 
-test("exact decimals, field validation and ambiguous network retry with the same key", async ({ page }, testInfo) => {
-  await login(page); await page.goto("/goals/new");
-  await page.getByRole("button", { name: "Создать цель", exact: true }).click();
-  await expect(page.getByLabel("Название", { exact: true })).toHaveAttribute("aria-invalid", "true");
-  // The first invalid field in form order (mockup 10: the sphere comes first) receives focus.
-  await expect(page.getByRole("radio", { name: "Языки", exact: true })).toHaveAttribute("aria-invalid", "true");
-  await expect(page.getByRole("radio", { name: "Языки", exact: true })).toBeFocused();
+test("exact decimals and ambiguous measurement retry with the same key", async ({ page }, testInfo) => {
+  await login(page);
   const path = await create(page, `Точный NOK · ${testInfo.project.name}`, "9007199254740993.01", "9007199254740993.05");
   const id = path.split("/").at(-1)!;
   const keys: string[] = []; let first = true;
@@ -135,9 +134,15 @@ test("exact decimals, field validation and ambiguous network retry with the same
 
 test("creation remains locked until navigation finishes", async ({ page }, testInfo) => {
   await login(page); await page.goto("/goals/new");
-  await page.getByLabel("Название", { exact: true }).fill(`Переход без дубля · ${testInfo.project.name}`);
-  await page.getByRole("radio", { name: "Финансы", exact: true }).check();
-  await page.getByLabel("Цель", { exact: true }).fill("50000");
+  await page.getByTestId("goal-wizard-next").click();
+  await expect(page.getByRole("region", { name: "Новая цель" }).getByRole("alert")).toContainText("Выберите сферу.");
+  await page.getByRole("radio", { name: /^Финансы/ }).check();
+  await page.getByTestId("goal-wizard-next").click();
+  await page.getByRole("checkbox", { name: /^Накопить на крупную покупку/ }).check();
+  await page.getByTestId("goal-wizard-next").click();
+  await page.getByLabel(/^На что копите/).fill(`поездку · ${testInfo.project.name}`);
+  await page.getByLabel("Сколько нужно", { exact: true }).fill("50000");
+  await page.getByTestId("goal-wizard-next").click();
   const intercepted = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
   await page.route((url) => /\/goals\/[a-f0-9-]{36}$/.test(url.pathname), async (route) => {
@@ -146,8 +151,8 @@ test("creation remains locked until navigation finishes", async ({ page }, testI
   await page.getByRole("button", { name: "Создать цель", exact: true }).click();
   try {
     await intercepted.promise;
-    await expect(page.getByRole("button", { name: "Открываем цель…", exact: true })).toBeDisabled();
-    await expect(page.getByLabel("Название", { exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Открываем…", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Назад", exact: true })).toBeDisabled();
   } finally { release.resolve(); }
   await expect(page.getByText("Недостаточно данных", { exact: true })).toBeVisible();
 });

@@ -296,19 +296,24 @@ export function buildOnboardingGoals(answers: OnboardingAnswers): OnboardingProp
   for (const domainKey of DOMAIN_KEYS) {
     const sphere = answers.spheres[domainKey];
     if (!answers.domains.includes(domainKey) || !sphere || sphere.skipped) continue;
-    const allowed: readonly string[] = ONBOARDING_OPTIONS[domainKey];
-    for (const choice of sphere.choices.slice(0, ONBOARDING_CHOICE_LIMITS[domainKey])) {
-      if (!allowed.includes(choice.option)) continue;
-      const proposal = proposalOf(domainKey, choice);
-      if (proposal) proposals.push(proposal);
-    }
+    proposals.push(...buildOnboardingSphereGoals(domainKey, sphere.choices));
   }
   answers.extra.forEach((input, index) => {
     proposals.push({ key: `extra.${index}`, domainKey: input.domain_key, source: "extra", option: null,
-      draft: { ...input, measurement_mode: input.measurement_mode ?? "current_value" },
+      draft: input.kind === "numeric" ? { ...input, measurement_mode: input.measurement_mode ?? "current_value" } : input,
       input, issues: [] });
   });
   return proposals;
+}
+
+/** Shared by the onboarding draft, the new goal wizard and the batch command. */
+export function buildOnboardingSphereGoals(domainKey: DomainKey, choices: readonly OnboardingChoice[]): OnboardingProposal[] {
+  const allowed: readonly string[] = ONBOARDING_OPTIONS[domainKey];
+  return choices.slice(0, ONBOARDING_CHOICE_LIMITS[domainKey]).flatMap((choice) => {
+    if (!allowed.includes(choice.option)) return [];
+    const proposal = proposalOf(domainKey, choice);
+    return proposal ? [proposal] : [];
+  });
 }
 
 /** Proposals ticked on the summary: valid ones the person did not untick. */

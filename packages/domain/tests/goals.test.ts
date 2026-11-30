@@ -64,6 +64,7 @@ function memory() {
   const examples = new Map<string, GoalMeasurement[]>();
   const measurements = { removeExamples: vi.fn(async (_actor: Actor, goalId: string) => { const removed = examples.get(goalId) ?? []; examples.delete(goalId); return removed; }) };
   const unit: GoalsUnitOfWork = { goals: repository,
+    runBatch: async (_actor, _command, operation) => ({ kind: "success", result: await operation({ goals: repository, events }) }),
     runDeletion: async (_actor, _command, operation) => ({ kind: "success", result: await operation(repository) }),
     run: async (_actor, _command, operation) => ({ kind: "success", goal: await operation({ goals: repository, measurements, events }) }) };
   const audited = createGoalsService(unit);

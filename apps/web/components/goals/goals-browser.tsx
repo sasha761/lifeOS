@@ -182,9 +182,13 @@ export function GoalsBrowser({ preferences, domains, savedView, children }: {
     const target = focusAfter.current;
     if (!target || !loaded || (selectedId !== null && (view === "board" || selectedId === deletedId))
       || items.some((value) => value.goal.id === deletedId)) return;
-    focusAfter.current = null;
-    const link = list.current?.querySelector<HTMLElement>(`[data-goal-link="${target}"]`);
-    (link?.getClientRects().length ? link : list.current)?.focus({ preventScroll: true });
+    // Let the native drawer finish restoring its own focus before focusing a card from the reloaded board.
+    const frame = requestAnimationFrame(() => {
+      focusAfter.current = null;
+      const link = list.current?.querySelector<HTMLElement>(`[data-goal-link="${target}"]`);
+      (link?.getClientRects().length ? link : list.current)?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
   }, [loaded, items, selectedId, deletedId, view]);
   // Exact counts from the Dashboard read model (no extra API); with a sphere filter, that sphere's counts.
   const totals = counts.data ? dashboardTotals(counts.data) : null;

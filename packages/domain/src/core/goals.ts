@@ -1,13 +1,14 @@
 import {
-  createGoalInputSchema, GOAL_DEFINITION_FIELDS, GOAL_METADATA_FIELDS, goalCommandOptionsSchema, goalIdSchema, setGoalPhaseInputSchema, updateGoalInputSchema,
+  createGoalBatchInputSchema, createGoalInputSchema, GOAL_DEFINITION_FIELDS, GOAL_METADATA_FIELDS, goalCommandOptionsSchema, goalIdSchema, setGoalPhaseInputSchema, updateGoalInputSchema,
 } from "@lifeos/contracts";
-import type { CreateGoalInput, Goal, GoalCommandOptions, GoalDeletion, GoalPhase, UpdateGoalInput } from "@lifeos/contracts";
+import type { CreateGoalBatchInput, CreateGoalInput, Goal, GoalBatchResult, GoalCommandOptions, GoalDeletion, GoalPhase, UpdateGoalInput } from "@lifeos/contracts";
 import type { Actor } from "./actor.ts";
 import { ConflictError, InvalidInputError, NotFoundError } from "./errors.ts";
 import { requireFound, requireOwned } from "./ownership.ts";
 import { goalAuditSnapshot, measurementDeletedEvent } from "./events.ts";
 import type { ActivityEventWriter } from "./events.ts";
 import type { GoalMeasurementsRepository } from "./goal-measurements.ts";
+import { buildOnboardingSphereGoals } from "./onboarding-catalog.ts";
 
 /** Each operation is scoped to the verified actor in SQL; no unscoped resource lookup is allowed. */
 export type GoalsRepository = {
@@ -38,6 +39,7 @@ export type GoalsRepository = {
 
 export type GoalsService = {
   create(actor: Actor, input: unknown, options: unknown): Promise<Goal>;
+  createBatch(actor: Actor, input: unknown, options: unknown): Promise<GoalBatchResult>;
   get(actor: Actor, id: unknown): Promise<Goal>;
   update(actor: Actor, id: unknown, input: unknown, options: unknown): Promise<Goal>;
   archive(actor: Actor, id: unknown, options: unknown): Promise<Goal>;
@@ -56,10 +58,14 @@ export type GoalCommandOutcome = { kind: "success"; goal: Goal } | { kind: "conf
 export type GoalTransaction = { goals: GoalsRepository; measurements: Pick<GoalMeasurementsRepository, "removeExamples">; events: ActivityEventWriter };
 export type GoalDeletionCommand = GoalCommandOptions & { operation: "delete"; targetId: string; input: null };
 export type GoalDeletionOutcome = { kind: "success"; result: GoalDeletion } | { kind: "conflict" | "not_found" };
+export type GoalBatchCommand = GoalCommandOptions & { operation: "create_batch"; targetId: null; input: CreateGoalBatchInput };
+export type GoalBatchTransaction = { goals: Pick<GoalsRepository, "create">; events: ActivityEventWriter };
+export type GoalBatchOutcome = { kind: "success"; result: GoalBatchResult } | { kind: "conflict" };
 export type GoalsUnitOfWork = {
   goals: Pick<GoalsRepository, "find">;
   run(actor: Actor, command: GoalCommand, operation: (transaction: GoalTransaction) => Promise<Goal>): Promise<GoalCommandOutcome>;
   runDeletion(actor: Actor, command: GoalDeletionCommand, operation: (goals: GoalsRepository) => Promise<GoalDeletion>): Promise<GoalDeletionOutcome>;
+  runBatch(actor: Actor, command: GoalBatchCommand, operation: (transaction: GoalBatchTransaction) => Promise<GoalBatchResult>): Promise<GoalBatchOutcome>;
 };
 function commandOptions(input: unknown): GoalCommandOptions {
   const parsed = goalCommandOptionsSchema.safeParse(input);
@@ -76,6 +82,13 @@ function resourceId(value: unknown): string {
 function ownedGoal(actor: Actor, value: Goal | null): Goal {
   const goal = requireFound(value);
   requireOwned(actor, { userId: goal.user_id });
+  return goal;
+}
+
+async function createAuditedGoal(actor: Actor, input: CreateGoalInput, { goals, events }: GoalBatchTransaction): Promise<Goal> {
+  const goal = ownedGoal(actor, await goals.create(actor, input));
+  await events.append({ goal_id: goal.id, domain_key: goal.domain_key, target_type: "goal", target_id: goal.id, schema_version: 1,
+    event_type: "goal.created", payload: { before: null, after: goalAuditSnapshot(goal) } });
   return goal;
 }
 
@@ -115,12 +128,28 @@ export function createGoalsService(unit: GoalsUnitOfWork): GoalsService {
     async create(actor, input, options) {
       const parsed = createGoalInputSchema.safeParse(input);
       if (!parsed.success) throw new InvalidInputError();
-      return execute(actor, { ...commandOptions(options), operation: "create", targetId: null, input: createFingerprint(parsed.data) }, async ({ goals, events }) => {
-        const goal = ownedGoal(actor, await goals.create(actor, parsed.data));
-        await events.append({ goal_id: goal.id, domain_key: goal.domain_key, target_type: "goal", target_id: goal.id, schema_version: 1,
-          event_type: "goal.created", payload: { before: null, after: goalAuditSnapshot(goal) } });
-        return goal;
+      return execute(actor, { ...commandOptions(options), operation: "create", targetId: null, input: createFingerprint(parsed.data) },
+        (transaction) => createAuditedGoal(actor, parsed.data, transaction));
+    },
+    async createBatch(actor, input, options) {
+      const parsed = createGoalBatchInputSchema.safeParse(input);
+      if (!parsed.success) throw new InvalidInputError();
+      const context = commandOptions(options);
+      const proposals = buildOnboardingSphereGoals(parsed.data.domain_key, parsed.data.choices);
+      if (proposals.length !== parsed.data.choices.length) throw new InvalidInputError();
+      const inputs = proposals.map((proposal) => {
+        if (!proposal.input) throw new InvalidInputError(proposal.key);
+        return proposal.input;
       });
+      const outcome = await unit.runBatch(actor, { ...context, operation: "create_batch", targetId: null, input: parsed.data }, async (transaction) => {
+        const goal_ids: string[] = [];
+        for (const input of inputs) {
+          goal_ids.push((await createAuditedGoal(actor, input, transaction)).id);
+        }
+        return { goal_ids };
+      });
+      if (outcome.kind === "conflict") throw new ConflictError();
+      return outcome.result;
     },
     async get(actor, id) {
       return ownedGoal(actor, await unit.goals.find(actor, resourceId(id)));

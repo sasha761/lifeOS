@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { DOMAIN_KEYS, domainKeySchema } from "./domains.ts";
 import type { DomainKey } from "./domains.ts";
-import { createNumericGoalInputSchema, GOAL_CURRENCY_UNITS, GOAL_DESCRIPTION_MAX_LENGTH, goalInstantSchema } from "./goals.ts";
+import { createGoalInputSchema, GOAL_CURRENCY_UNITS, GOAL_DESCRIPTION_MAX_LENGTH, goalIdSchema, goalInstantSchema } from "./goals.ts";
 
 /**
  * Onboarding wizard (LFS-219, ADR-012): spheres → one question per chosen sphere in registry order → summary. The
@@ -23,6 +23,7 @@ export const ONBOARDING_OPTIONS = Object.freeze({
 } as const satisfies Record<DomainKey, readonly string[]>);
 /** Finance and Health allow up to three choices; the other spheres allow one. */
 export const ONBOARDING_CHOICE_LIMITS = Object.freeze({ languages: 1, finance: 3, work: 1, projects: 1, skills: 1, health: 3 } as const satisfies Record<DomainKey, number>);
+export const GOAL_BATCH_MAX = Math.max(...Object.values(ONBOARDING_CHOICE_LIMITS));
 /** «Свой вариант» becomes the goal title as written. */
 export const ONBOARDING_OWN_TITLE_MAX_LENGTH = 120;
 /** «Другой» language, written by the person. */
@@ -76,10 +77,26 @@ export const onboardingChoiceSchema = z.strictObject({
   }
 });
 export type OnboardingChoice = z.infer<typeof onboardingChoiceSchema>;
+
+function validChoices(domainKey: DomainKey, choices: OnboardingChoice[]): boolean {
+  const allowed: readonly string[] = ONBOARDING_OPTIONS[domainKey];
+  const keys = choices.map((choice) => choice.option);
+  return keys.length <= ONBOARDING_CHOICE_LIMITS[domainKey] && unique(keys) && keys.every((key) => allowed.includes(key));
+}
+
+/** POST /api/v1/goals/batch: one question's answers. The server rebuilds each goal from the catalog. */
+export const createGoalBatchInputSchema = z.strictObject({
+  domain_key: domainKeySchema,
+  choices: z.array(onboardingChoiceSchema).min(1).max(GOAL_BATCH_MAX),
+}).refine(({ domain_key, choices }) => validChoices(domain_key, choices), { path: ["choices"], message: "Unknown, repeated or too many options." });
+export type CreateGoalBatchInput = z.infer<typeof createGoalBatchInputSchema>;
+export const goalBatchResultSchema = z.strictObject({ goal_ids: z.array(goalIdSchema).min(1).max(GOAL_BATCH_MAX).refine(unique) });
+export type GoalBatchResult = z.infer<typeof goalBatchResultSchema>;
+
 /** Answer of one sphere; a skipped question keeps its choices, so «Ответить сейчас» returns to them. */
 export const onboardingSphereAnswerSchema = z.strictObject({
   skipped: z.boolean(),
-  choices: z.array(onboardingChoiceSchema).max(Math.max(...Object.values(ONBOARDING_CHOICE_LIMITS))),
+  choices: z.array(onboardingChoiceSchema).max(GOAL_BATCH_MAX),
 });
 export type OnboardingSphereAnswer = z.infer<typeof onboardingSphereAnswerSchema>;
 
@@ -92,7 +109,7 @@ export const onboardingAnswersSchema = z.strictObject({
   step: onboardingStepSchema,
   domains: z.array(domainKeySchema).max(DOMAIN_KEYS.length),
   spheres: z.partialRecord(domainKeySchema, onboardingSphereAnswerSchema),
-  extra: z.array(createNumericGoalInputSchema).max(ONBOARDING_EXTRA_GOALS_MAX),
+  extra: z.array(createGoalInputSchema).max(ONBOARDING_EXTRA_GOALS_MAX),
   unchecked: z.array(onboardingGoalKeySchema).max(ONBOARDING_GOALS_MAX),
 }).superRefine((answers, context) => {
   // Registry order without repeats: the order of questions and of «сферы в фокусе» on the dashboard.
@@ -104,10 +121,7 @@ export const onboardingAnswersSchema = z.strictObject({
   }
   for (const key of DOMAIN_KEYS) {
     const sphere = answers.spheres[key];
-    if (!sphere) continue;
-    const options: readonly string[] = ONBOARDING_OPTIONS[key];
-    const chosen = sphere.choices.map((choice) => choice.option);
-    if (sphere.choices.length > ONBOARDING_CHOICE_LIMITS[key] || !unique(chosen) || !chosen.every((option) => options.includes(option))) {
+    if (sphere && !validChoices(key, sphere.choices)) {
       context.addIssue({ code: "custom", path: ["spheres", key], message: "Unknown, repeated or too many options." });
     }
   }

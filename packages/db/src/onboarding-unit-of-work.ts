@@ -3,7 +3,7 @@ import { goalCommandOptionsSchema } from "@lifeos/contracts";
 import type { OnboardingUnitOfWork } from "@lifeos/domain";
 import type { LifeosDatabase } from "./client.ts";
 import { createActivityEventWriter } from "./activity-event-writer.ts";
-import { commandFingerprint, findGoalDeletionReceipt, findStarterPackReceipt, lockCommandKey, lockOnboarding } from "./command-idempotency.ts";
+import { commandFingerprint, findGoalBatchReceipt, findGoalDeletionReceipt, findStarterPackReceipt, lockCommandKey, lockOnboarding } from "./command-idempotency.ts";
 import { ownedBy } from "./ownership.ts";
 import { createGoalsRepository } from "./repositories/goals.ts";
 import { createOnboardingOverviewRepository, createOnboardingProfileRepository, createOnboardingStateRepository } from "./repositories/onboarding.ts";
@@ -29,7 +29,8 @@ export function createOnboardingUnitOfWork(database: LifeosDatabase): Onboarding
         if (receipt) return receipt.requestHash === hash ? { kind: "success", result: { goals: receipt.goals } } : { kind: "conflict" };
         const [goalReceipt] = await transaction.select({ key: goalCommandReceipts.idempotencyKey }).from(goalCommandReceipts)
           .where(ownedBy(goalCommandReceipts.userId, actor, eq(goalCommandReceipts.idempotencyKey, command.idempotencyKey))).limit(1);
-        if (goalReceipt || await findGoalDeletionReceipt(transaction, actor, command.idempotencyKey)
+        if (goalReceipt || await findGoalBatchReceipt(transaction, actor, command.idempotencyKey)
+          || await findGoalDeletionReceipt(transaction, actor, command.idempotencyKey)
           || await findStarterPackReceipt(transaction, actor, command.idempotencyKey)) return { kind: "conflict" };
         await lockOnboarding(transaction, actor);
         const result = await operation({

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, Check } from "lucide-react";
 import { cn } from "cn";
-import { DOMAIN_KEYS, onboardingCompletedSchema, onboardingStateSchema } from "@lifeos/contracts";
+import { DOMAIN_KEYS, ONBOARDING_EXTRA_GOALS_MAX, onboardingCompletedSchema, onboardingStateSchema } from "@lifeos/contracts";
 import type { DomainKey, OnboardingAnswers, OnboardingSphereAnswer, OnboardingState, OnboardingStep, UserPreferences } from "@lifeos/contracts";
 import { buildOnboardingGoals, emptyOnboardingAnswers, ONBOARDING_QUESTIONS, selectedOnboardingGoals } from "@lifeos/domain/onboarding";
 import type { OnboardingProposal } from "@lifeos/domain/onboarding";
@@ -12,11 +12,12 @@ import { plural } from "../../lib/dashboard-presentation.ts";
 import { createGoalCommand, GoalRequestError } from "../../lib/goals-api-client.ts";
 import { currentOnboardingStep, GOAL_FORMS, isSphereStep, onboardingSteps } from "../../lib/onboarding-presentation.ts";
 import { FormAlert } from "../auth/form-parts.tsx";
+import { GoalWizard } from "../goals/goal-wizard.tsx";
 import type { SphereLabels } from "./preview-panel.tsx";
 import { QuestionPreview } from "./preview-panel.tsx";
 import { EMPTY_SPHERE, QuestionStep } from "./question-step.tsx";
 import { SpheresStep } from "./steps.tsx";
-import { EditChoiceDialog, ExtraGoalDialog, SummaryStep } from "./summary-step.tsx";
+import { EditChoiceDialog, SummaryStep } from "./summary-step.tsx";
 
 const HEADING_ID = "onboarding-step-title";
 const ghost = "action-link-secondary action-compact bg-transparent text-muted-foreground hover:text-foreground disabled:pointer-events-none disabled:opacity-45";
@@ -220,8 +221,10 @@ export function OnboardingWizard({ initial, preferences, labels, openedAt }: { i
         setSphere(editing.domainKey, { ...current, skipped: false, choices: current.choices.map((candidate) => candidate.option === choice.option ? choice : candidate) });
         setFailedKey(null); setEditing(null);
       }} />}
-    {addingExtra && <ExtraGoalDialog domains={otherDomains} preferences={preferences} close={() => setAddingExtra(false)}
-      add={(goal) => { setAnswers((current) => ({ ...current, extra: [...current.extra, goal] })); setAddingExtra(false); }} />}
+    {addingExtra && <GoalWizard domains={otherDomains} preferences={preferences} modal
+      preset={otherDomains.length === 1 ? otherDomains[0]?.key : undefined}
+      capacity={ONBOARDING_EXTRA_GOALS_MAX - answers.extra.length} close={() => setAddingExtra(false)}
+      addToOnboarding={(goals) => { setAnswers((current) => ({ ...current, extra: [...current.extra, ...goals] })); setAddingExtra(false); }} />}
   </div>;
 }
 

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  goalDeletionSchema, goalDetailsSchema, goalMeasurementDeletionSchema, goalMeasurementSchema, goalsPageSchema, HTTP_HEADERS,
+  goalBatchResultSchema, goalDeletionSchema, goalDetailsSchema, goalMeasurementDeletionSchema, goalMeasurementSchema, goalsPageSchema, HTTP_HEADERS,
   idempotencyKeySchema, measurementsPageSchema, patchGoalInputSchema,
 } from "@lifeos/contracts";
 import type { Actor, GoalMeasurementsService, GoalsReader, GoalsService } from "@lifeos/domain";
@@ -70,6 +70,13 @@ export function createGoalsRoutes(dependencies: GoalsRouteDependencies) {
     }, log)(request);
   }
   return {
+    batch: {
+      POST: apiRoute(goalBatchResultSchema, async (request) => {
+        const actor = await requireApiActor(resolveAuth(), request.headers);
+        const options = commandContext(request, resolveAuth().options.baseURL);
+        return resolveGoals().createBatch(actor, await json(request), options);
+      }, log),
+    },
     collection: {
       GET: apiRoute(goalsPageSchema, async (request) => {
         const actor = await requireApiActor(resolveAuth(), request.headers);

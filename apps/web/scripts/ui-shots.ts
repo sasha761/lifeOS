@@ -86,6 +86,28 @@ function onboardingDraft(step: OnboardingStep, workOption: "course" | "job_searc
   } } };
 }
 
+async function openGoalWizard(page: Page, step: "sphere" | "question" | "details" | "review") {
+  await page.getByRole("link", { name: "Новая цель", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Новая цель" });
+  await dialog.getByRole("radio", { name: /^Финансы/ }).check();
+  if (step === "sphere") return;
+  const next = dialog.getByTestId("goal-wizard-next");
+  await next.click();
+  await dialog.getByRole("checkbox", { name: /^Накопить на крупную покупку/ }).check();
+  await dialog.getByRole("checkbox", { name: /^Закрыть долг/ }).check();
+  if (step === "question") return;
+  await next.click();
+  await dialog.getByLabel(/^На что копите/).fill("зимнюю поездку");
+  await dialog.getByLabel("Сколько нужно", { exact: true }).fill("13 500");
+  await dialog.getByLabel("Сколько уже есть", { exact: true }).fill("1 100");
+  await dialog.getByTestId("onboarding-editor-finance-big_purchase").getByLabel(/^Срок/).fill("2027-06-17");
+  const debt = dialog.getByTestId("onboarding-editor-finance-debt");
+  await debt.getByRole("radio", { name: "USD", exact: true }).check();
+  await debt.getByLabel(/^Срок/).fill("2027-07-07");
+  await debt.getByLabel("Сумма долга", { exact: true }).fill("1 930");
+  if (step === "review") await next.click();
+}
+
 /** Waits until client data have loaded: no skeleton or «Загружаем…» status, fonts ready. */
 async function settle(page: Page) {
   await page.waitForLoadState("networkidle");
@@ -106,7 +128,7 @@ async function capture(context: BrowserContext, base: string, shot: Shot, width:
   if (shot.open) { await shot.open(page); await settle(page); }
   if (!(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1))) problems.push({ page: shot.name, width, problem: "horizontal overflow" });
   const file = join(out, `${shot.name}-${width}.png`);
-  await page.screenshot({ path: file, fullPage: !shot.viewportOnly });
+  await page.screenshot({ path: file, fullPage: !shot.viewportOnly, animations: "disabled" });
   await page.close();
   return file;
 }
@@ -203,7 +225,7 @@ async function main() {
           await page.getByRole("button", { name: "Удалить цель", exact: true }).click();
         },
       })),
-      // LFS-217: editing an unmeasured goal shows the definition fields of the «Новая цель» dialog; a measured one only the hint.
+      // LFS-217: a numeric goal without measurements still allows editing its definition.
       ...[{ name: "goal-edit", id: unmeasuredId }, { name: "goal-edit-measured", id: goalId }].map(({ name, id }): Shot => ({
         name, path: `/goals/${id}?view=list`, mockup: "10-domain-new-goal.png", open: async (page) => {
           await page.getByRole("button", { name: "Действия с целью", exact: true }).click();
@@ -212,10 +234,14 @@ async function main() {
         },
       })),
       { name: "domain-finance", path: "/domains/finance", mockup: "10-domain-new-goal.png" },
-      // As on the mockup: the «Новая цель» dialog opened from the sphere page.
-      { name: "goal-new", path: "/domains/finance", mockup: "10-domain-new-goal.png", open: async (page) => {
+      ...([["goal-wizard-sphere", "sphere", "43-goal-new-steps.png"], ["goal-wizard-question", "question", "42-goal-new.png"],
+        ["goal-wizard-details", "details", "43-goal-new-steps.png"], ["goal-wizard-review", "review", "43-goal-new-steps.png"],
+        ["goal-wizard-mobile", "question", "45-mobile-wizards.png"]] as const).map(([name, step, mockup]): Shot => ({
+        name, path: "/goals?view=board", mockup, viewportOnly: true, open: (page) => openGoalWizard(page, step),
+      })),
+      { name: "goal-wizard-from-sphere", path: "/domains/work", mockup: "43-goal-new-steps.png", viewportOnly: true, open: async (page) => {
         await page.getByRole("link", { name: "Цель в сфере", exact: true }).click();
-        await page.getByRole("dialog", { name: "Новая цель" }).waitFor();
+        await page.getByRole("dialog", { name: "Новая цель" }).getByRole("radio", { name: /^Найти новую работу/ }).check();
       } },
       { name: "settings", path: "/settings", mockup: "16-settings.png" },
       // LFS-220: the first-visit popup on a fresh account (23; at 390 the bottom sheet of 29), Settings after the questions (30)

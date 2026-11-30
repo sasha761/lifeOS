@@ -22,6 +22,7 @@
 | `0009_drop_checkin_rhythm` | LFS-222 | удаляет `user.checkin_rhythm` и `user_checkin_rhythm_check` вместе с данными | [Начальная настройка](#начальная-настройка--lfs-219) |
 | `0010_goal_phases` | LFS-225 | `goals.kind`, `phase`, `phase_changed_at`, `starts_at`; определение цели nullable; новые CHECK событий и квитанций | [Вид цели, статус и дата начала](#вид-цели-статус-и-дата-начала--lfs-225) |
 | `0011_goal_measurement_mode` | LFS-226 | `goals.measurement_mode` и CHECK ключей снимков событий | [Режим измерений](#режим-измерений--lfs-226) |
+| `0012_goal_batch_receipts` | LFS-228 | `goal_batch_receipts` | [Квитанции пакетного создания](#квитанции-пакетного-создания--lfs-228) |
 
 Очередь pg-boss создаёт свои объекты сама — [Queue schema](#queue-schema). Новая миграция добавляет строку
 в эту таблицу и свой раздел.
@@ -107,6 +108,13 @@ journal и pg-boss не меняются (проверено тестом и н�
 public 1 → 5 таблиц, journal 1 → 2, pgboss 13 → 13).
 `@lifeos/db` экспортирует client/schema; migrator — отдельный entry
 `@lifeos/db/migrations`, чтобы Next.js bundle не включал SQL и migrator.
+
+## Квитанции пакетного создания · LFS-228
+
+`goal_batch_receipts` хранит PK `(user_id, idempotency_key)`, SHA-256 `request_hash`, от одного до трёх UUID
+в `goal_ids` и `created_at timestamptz(3)`. Внешний ключ на `user.id` каскадно удаляет записи пользователя.
+Запись сохраняется при удалении отдельной цели, чтобы повтор команды мог вернуть исходные идентификаторы.
+Цели, события и квитанция записываются одной транзакцией. [ADR-008](../adr/008-transactional-audit.md).
 
 ## Начальная настройка · LFS-219
 

@@ -3,7 +3,7 @@ import { goalCommandOptionsSchema } from "@lifeos/contracts";
 import type { GoalMeasurementsUnitOfWork } from "@lifeos/domain";
 import type { LifeosDatabase } from "./client.ts";
 import { createActivityEventWriter } from "./activity-event-writer.ts";
-import { commandFingerprint, findGoalDeletionReceipt, findOnboardingReceipt, findStarterPackReceipt, lockCommandKey } from "./command-idempotency.ts";
+import { commandFingerprint, findGoalBatchReceipt, findGoalDeletionReceipt, findOnboardingReceipt, findStarterPackReceipt, lockCommandKey } from "./command-idempotency.ts";
 import { ownedBy } from "./ownership.ts";
 import { createGoalsReadRepository } from "./repositories/goals-reader.ts";
 import { createGoalsRepository } from "./repositories/goals.ts";
@@ -18,7 +18,8 @@ export function createGoalMeasurementsUnitOfWork(database: LifeosDatabase): Goal
       const hash = commandFingerprint(command);
       return database.transaction(async (transaction) => {
         await lockCommandKey(transaction, actor, command.idempotencyKey);
-        if (await findGoalDeletionReceipt(transaction, actor, command.idempotencyKey)
+        if (await findGoalBatchReceipt(transaction, actor, command.idempotencyKey)
+          || await findGoalDeletionReceipt(transaction, actor, command.idempotencyKey)
           || await findStarterPackReceipt(transaction, actor, command.idempotencyKey)
           || await findOnboardingReceipt(transaction, actor, command.idempotencyKey)) return { kind: "conflict" };
         const goals = createGoalsRepository(transaction, { lockRows: true });

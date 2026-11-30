@@ -142,7 +142,7 @@ export const createNumericGoalInputSchema = z.strictObject({ kind: z.literal("nu
 export const createUnmeasuredGoalInputSchema = z.strictObject({ kind: z.literal("unmeasured"), ...common }).superRefine(validateDates);
 export const createGoalInputSchema = z.union([createNumericGoalInputSchema, createUnmeasuredGoalInputSchema]);
 export type CreateGoalInput = z.infer<typeof createGoalInputSchema>;
-/** The wizard, the example and the «Новая цель» form create numeric goals only (a goal without measurements: LFS-227/228). */
+/** Numeric branch of the public goal creation input. */
 export type CreateNumericGoalInput = z.infer<typeof createNumericGoalInputSchema>;
 
 /** The measurable definition of a goal (LFS-217): changeable only while the goal has no measurements. */

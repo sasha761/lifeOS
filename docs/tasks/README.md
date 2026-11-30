@@ -11,12 +11,12 @@
 
 | | |
 |---|---|
-| Этап | 2 — LifeOS Core. Основная очередь закрыта; по замечаниям владельца после проверки страниц добавлены доработки LFS-222–229 ([STAGE-02-FEEDBACK](STAGE-02-FEEDBACK.md)) |
-| Следующая задача по очереди | **LFS-228** — новая цель через мастер вопросов. Каталог онбординга v2 реализован в LFS-227 |
+| Этап | 2 — LifeOS Core. Основная очередь и доработки LFS-222–229 завершены ([STAGE-02-FEEDBACK](STAGE-02-FEEDBACK.md)) |
+| Следующий шаг | Приёмка Stage 2 владельцем по [чек-листу](STAGE-02-ACCEPTANCE.md) |
 | Вне очереди | LFS-214, LFS-215: риски LFS-213, Stage 3 не блокируют, место назначает владелец |
-| Миграции | Последняя в репозитории и на локальной основной базе — `0011_goal_measurement_mode` (LFS-226). Применение на основной базе подтверждено 2026-11-29. У LFS-227 миграций нет |
+| Миграции | Последняя — `0012_goal_batch_receipts` (LFS-228). Применение на локальной основной базе подтверждено 2026-11-30 |
 | Приёмка | Stage 1 — [STAGE-01-ACCEPTANCE](STAGE-01-ACCEPTANCE.md); Stage 2 — [STAGE-02-ACCEPTANCE](STAGE-02-ACCEPTANCE.md). Hosted CI проходил на PR #2 (LFS-212), #3 (LFS-209), #4 (LFS-213) |
-| Stage 3 | Начинается после LFS-228 и решения владельца по чек-листу приёмки Stage 2 |
+| Stage 3 | Начинается после решения владельца по приёмке Stage 2 |
 
 Статусы в таблицах: ✅ дата — выполнена (дата из раздела «Результат»), ▶ — следующая, пусто — не начата.
 
@@ -69,7 +69,7 @@
 | 10l | [LFS-226](LFS-226.md) | Contribution measurements, dialog per goal kind | ✅ 2026-11-25 |
 | 10m | [LFS-229](LFS-229.md) | Goals board, view switch, drag and drop | ✅ 2026-11-29 |
 | 10n | [LFS-227](LFS-227.md) | Onboarding catalog v2 | ✅ 2026-11-29 |
-| 10o | [LFS-228](LFS-228.md) | New goal as a question wizard | ▶ |
+| 10o | [LFS-228](LFS-228.md) | New goal as a question wizard | ✅ 2026-11-30 |
 
 Описание первого входа и макеты для LFS-218–220 — [ONBOARDING](../reference/ui/ONBOARDING.md).
 Замечания владельца, его решения и пожелания к будущим модулям для LFS-222–229 — [STAGE-02-FEEDBACK](STAGE-02-FEEDBACK.md).
