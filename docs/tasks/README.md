@@ -11,12 +11,12 @@
 
 | | |
 |---|---|
-| Этап | 2 — LifeOS Core. Основная очередь и доработки LFS-222–229 завершены ([STAGE-02-FEEDBACK](STAGE-02-FEEDBACK.md)) |
-| Следующий шаг | Приёмка Stage 2 владельцем по [чек-листу](STAGE-02-ACCEPTANCE.md) |
+| Этап | 3 — Telegram и AI Runtime. Владелец согласовал переход 2026-12-02. Доработка интерфейса Stage 2 планируется отдельно |
+| Следующий шаг | [LFS-301](LFS-301.md) — dev- и production-боты Telegram |
 | Вне очереди | LFS-214, LFS-215: риски LFS-213, Stage 3 не блокируют, место назначает владелец |
 | Миграции | Последняя — `0012_goal_batch_receipts` (LFS-228). Применение на локальной основной базе подтверждено 2026-11-30 |
 | Приёмка | Stage 1 — [STAGE-01-ACCEPTANCE](STAGE-01-ACCEPTANCE.md); Stage 2 — [STAGE-02-ACCEPTANCE](STAGE-02-ACCEPTANCE.md). Hosted CI проходил на PR #2 (LFS-212), #3 (LFS-209), #4 (LFS-213) |
-| Stage 3 | Начинается после решения владельца по приёмке Stage 2 |
+| Stage 3 | [Обзор и критерии выхода](STAGE-03-README.md). Планируется подключение облачных API OpenAI и Anthropic |
 
 Статусы в таблицах: ✅ дата — выполнена (дата из раздела «Результат»), ▶ — следующая, пусто — не начата.
 
@@ -83,3 +83,19 @@
 |---|---|---|
 | [LFS-214](LFS-214.md) | Activity journal pagination | |
 | [LFS-215](LFS-215.md) | 404 and redirect status under streaming | |
+
+## Stage 3 — Telegram и AI Runtime
+
+Порядок и критерии выхода этапа описаны в [STAGE-03-README](STAGE-03-README.md).
+
+| Очередь | ID | Короткое название | Статус |
+|---:|---|---|---|
+| 1 | [LFS-301](LFS-301.md) | Telegram bots and configuration | ▶ |
+| 2 | [LFS-302](LFS-302.md) | Account linking and unlinking | |
+| 3 | [LFS-303](LFS-303.md) | Webhook, deduplication and queue | |
+| 4 | [LFS-304](LFS-304.md) | Worker and Telegram replies | |
+| 5 | [LFS-305](LFS-305.md) | OpenAI and Anthropic adapters, agent registry | |
+| 6 | [LFS-306](LFS-306.md) | Conversations, AI runs and usage | |
+| 7 | [LFS-307](LFS-307.md) | Typed tools and access policies | |
+| 8 | [LFS-308](LFS-308.md) | AI request limits and budget | |
+| 9 | [LFS-309](LFS-309.md) | Evals and Stage 3 acceptance | |
